@@ -1,11 +1,12 @@
 package locker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/crc32"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -26,7 +27,17 @@ var (
 	safeIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_. -]+$`)
 )
 
-const lockerListMaxEntries = 150
+const (
+	lockerListMaxEntries = 150
+	maxHeaderBytes       = 16 << 10
+)
+
+var (
+	errHeadersTooLarge  = errors.New("request headers are too large")
+	errBadRequestLine   = errors.New("malformed request line")
+	errBadContentLength = errors.New("invalid Content-Length")
+	errBodyTooLarge     = errors.New("request body exceeds the upload limit")
+)
 
 type Server struct {
 	cfg   config.Config
@@ -68,33 +79,37 @@ func (s *Server) Listen(ctx context.Context) error {
 func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
 	buf := []byte{}
+	tmp := make([]byte, 65536)
 	for {
 		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-		tmp := make([]byte, 65536)
 		n, err := conn.Read(tmp)
 		if err != nil {
-			if err != io.EOF {
-				return
-			}
 			return
 		}
 		buf = append(buf, tmp[:n]...)
 		for {
-			req, rest, ok := parseHTTPRequest(buf)
+			req, rest, ok, err := parseHTTPRequest(buf, s.cfg.MaxUploadBytes)
+			if err != nil {
+				code := 400
+				if errors.Is(err, errBodyTooLarge) {
+					code = 413
+				}
+				s.log.Write("HTTP", "Rejected request: "+err.Error())
+				_, _ = conn.Write(buildHTTPResponse(code, nil, "text/plain", false))
+				return
+			}
 			if !ok {
 				break
 			}
 			buf = rest
 			s.log.Write("HTTP", req.method+" "+strings.Split(req.path, "?")[0])
-			code, body, contentType := s.handleRequest(req.method, req.path, req.headers, req.body)
-			_, _ = conn.Write(buildHTTPResponse(code, body, contentType))
+			code, body, contentType := s.handleRequest(req.path, req.body)
+			_, _ = conn.Write(buildHTTPResponse(code, body, contentType, true))
 		}
 	}
 }
 
-func (s *Server) handleRequest(method string, path string, headers map[string]string, body []byte) (int, []byte, string) {
-	_ = method
-	_ = headers
+func (s *Server) handleRequest(path string, body []byte) (int, []byte, string) {
 	parsed, err := url.Parse(path)
 	if err != nil {
 		return 404, nil, "text/xml"
@@ -167,10 +182,6 @@ func (s *Server) handleRequest(method string, path string, headers map[string]st
 
 	case "put":
 		name := params.Get("name")
-		if int64(len(body)) > s.cfg.MaxUploadBytes {
-			s.log.Write("HTTP", fmt.Sprintf("FileLocker put rejected oversize upload: %d bytes", len(body)))
-			return 200, []byte(`<LOCKER error="1"/>`), "text/xml"
-		}
 		if !s.safeIdentifier(pers) || !s.safeIdentifier(name) {
 			return 200, []byte(`<LOCKER error="1"/>`), "text/xml"
 		}
@@ -359,45 +370,57 @@ func (s *Server) safeIdentifier(value string) bool {
 }
 
 type httpRequest struct {
-	method  string
-	path    string
-	headers map[string]string
-	body    []byte
+	method string
+	path   string
+	body   []byte
 }
 
-func parseHTTPRequest(data []byte) (httpRequest, []byte, bool) {
-	idx := strings.Index(string(data), "\r\n\r\n")
+func parseHTTPRequest(data []byte, maxBody int64) (httpRequest, []byte, bool, error) {
+	idx := bytes.Index(data, []byte("\r\n\r\n"))
+	if idx > maxHeaderBytes || (idx < 0 && len(data) > maxHeaderBytes) {
+		return httpRequest{}, data, false, errHeadersTooLarge
+	}
 	if idx < 0 {
-		return httpRequest{}, data, false
+		return httpRequest{}, data, false, nil
 	}
 	headerEnd := idx + 4
-	headerBlock := string(data[:idx])
-	lines := strings.Split(headerBlock, "\r\n")
+	lines := strings.Split(string(data[:idx]), "\r\n")
 	parts := strings.SplitN(lines[0], " ", 3)
 	if len(parts) < 2 {
-		return httpRequest{}, data, false
+		return httpRequest{}, data, false, errBadRequestLine
 	}
-	headers := map[string]string{}
+	contentLen := int64(0)
 	for _, line := range lines[1:] {
 		k, v, ok := strings.Cut(line, ":")
-		if ok {
-			headers[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "Content-Length") {
+			continue
 		}
+		n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		if err != nil || n < 0 {
+			return httpRequest{}, data, false, errBadContentLength
+		}
+		if n > maxBody {
+			return httpRequest{}, data, false, errBodyTooLarge
+		}
+		contentLen = n
 	}
-	contentLen := int(atoi(headers["content-length"]))
-	total := headerEnd + contentLen
+	total := headerEnd + int(contentLen)
 	if len(data) < total {
-		return httpRequest{}, data, false
+		return httpRequest{}, data, false, nil
 	}
-	return httpRequest{method: parts[0], path: parts[1], headers: headers, body: data[headerEnd:total]}, data[total:], true
+	return httpRequest{method: parts[0], path: parts[1], body: data[headerEnd:total]}, data[total:], true, nil
 }
 
-func buildHTTPResponse(code int, body []byte, contentType string) []byte {
-	reason := map[int]string{200: "OK", 404: "Not Found"}[code]
+func buildHTTPResponse(code int, body []byte, contentType string, keepAlive bool) []byte {
+	reason := map[int]string{200: "OK", 400: "Bad Request", 404: "Not Found", 413: "Payload Too Large"}[code]
 	if reason == "" {
 		reason = "OK"
 	}
-	header := fmt.Sprintf("HTTP/1.1 %d %s\r\nContent-Type: %s\r\nConnection: keep-alive\r\nContent-Length: %d\r\n\r\n", code, reason, contentType, len(body))
+	connection := "close"
+	if keepAlive {
+		connection = "keep-alive"
+	}
+	header := fmt.Sprintf("HTTP/1.1 %d %s\r\nContent-Type: %s\r\nConnection: %s\r\nContent-Length: %d\r\n\r\n", code, reason, contentType, connection, len(body))
 	return append([]byte(header), body...)
 }
 

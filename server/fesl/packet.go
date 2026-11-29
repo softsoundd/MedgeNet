@@ -9,6 +9,9 @@ import (
 
 const HeaderLen = 12
 
+// The client DLL sets the game's FESL buffers to 0x10000 bytes plus 0x80.
+const maxPacketLen = 0x10000 + 0x80
+
 type KV struct {
 	Key   string
 	Value string
@@ -48,7 +51,7 @@ func Decode(data []byte) (Packet, []byte, bool, error) {
 	}
 
 	totalLen := int(binary.BigEndian.Uint32(data[8:12]))
-	if totalLen < HeaderLen {
+	if totalLen < HeaderLen || totalLen > maxPacketLen {
 		return Packet{}, data, false, errors.New("invalid FESL packet length")
 	}
 	if len(data) < totalLen {

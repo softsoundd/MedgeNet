@@ -260,21 +260,6 @@ func buildDummyTopNAndStatsResponse(allKeys []string, sortKey string, rank int, 
 	return resp
 }
 
-func emitMinimalStatGroupForEntry(resp *[]KV, prefix string, entry storage.TopEntry, keys []string) {
-	*resp = append(*resp, KV{Key: prefix + "[]", Value: strconv.Itoa(len(keys))})
-	for i, key := range keys {
-		value, ok := entry.Values[key]
-		if !ok {
-			value = defaultForKey(key)
-		}
-		statPrefix := fmt.Sprintf("%s%d", prefix, i)
-		*resp = append(*resp,
-			KV{Key: statPrefix + ".key", Value: key},
-			KV{Key: statPrefix + ".value", Value: fmtFloat(value)},
-		)
-	}
-}
-
 func emitSparseTimeAddStatsForEntry(resp *[]KV, prefix string, entry storage.TopEntry, keys []string, sortKey string) {
 	*resp = append(*resp, KV{Key: prefix + "[]", Value: strconv.Itoa(len(keys))})
 	for i, key := range keys {
@@ -395,10 +380,14 @@ func handleGetRankedStatsForOwners(s *Session, pkt Packet) ([]byte, error) {
 
 func handleUpdateStats(s *Session, pkt Packet) ([]byte, error) {
 	p := ParamsMap(pkt.Params)
-	ownerCount := atoi(p["u.[]"])
+	ownerCount := listCount(p, "u.[]")
 	total := 0
-	for oi := 0; oi < ownerCount; oi++ {
-		statCount := atoi(p[fmt.Sprintf("u.%d.s.[]", oi)])
+
+	// Every stat needs its own parameters, so stats across all owners can't exceed len(p).
+	budget := len(p)
+	for oi := 0; oi < ownerCount && budget > 0; oi++ {
+		statCount := min(listCount(p, fmt.Sprintf("u.%d.s.[]", oi)), budget)
+		budget -= statCount
 		for si := 0; si < statCount; si++ {
 			key := p[fmt.Sprintf("u.%d.s.%d.k", oi, si)]
 			if key == "" {
@@ -419,6 +408,7 @@ func handleUpdateStats(s *Session, pkt Packet) ([]byte, error) {
 			}
 		}
 	}
+
 	s.log(fmt.Sprintf("Persisted %d stat values for %s", total, s.personaName))
 	txn := withDefault(p["TXN"], "UpdateStats")
 	return Encode("rank", pkt.ID, kvs("TXN", txn)), nil

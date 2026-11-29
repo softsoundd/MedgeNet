@@ -51,9 +51,9 @@ func Load() Config {
 	cfg.MaxUploadBytes = int64(getenvInt("MEDGENET_MAX_UPLOAD_BYTES", int(cfg.MaxUploadBytes)))
 	cfg.MaxIdentifierLength = getenvInt("MEDGENET_MAX_IDENTIFIER_LENGTH", cfg.MaxIdentifierLength)
 
-	cfg.DBPath = cleanPath(cfg.DBPath)
-	cfg.GhostDir = cleanPath(cfg.GhostDir)
-	cfg.LogPath = cleanPath(cfg.LogPath)
+	cfg.DBPath = filepath.Clean(cfg.DBPath)
+	cfg.GhostDir = filepath.Clean(cfg.GhostDir)
+	cfg.LogPath = filepath.Clean(cfg.LogPath)
 	return cfg
 }
 
@@ -137,11 +137,4 @@ func getenvInt(name string, fallback int) int {
 		return fallback
 	}
 	return parsed
-}
-
-func cleanPath(path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Clean(path)
 }

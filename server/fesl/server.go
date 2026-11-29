@@ -139,40 +139,41 @@ func (s *Session) run(ctx context.Context) {
 	}
 }
 
+var txnHandlers = map[string]handler{
+	"Hello":                   handleHello,
+	"NuLogin":                 handleNuLogin,
+	"Login":                   handleNuLogin,
+	"NuAddAccount":            handleNuAddAccount,
+	"NuGetPersonas":           handleNuGetPersonas,
+	"NuLoginPersona":          handleNuLoginPersona,
+	"NuAddPersona":            handleNuAddPersona,
+	"NuSuggestPersonas":       handleNuSuggestPersonas,
+	"NuGetEntitlements":       handleNuGetEntitlements,
+	"NuGetEntitlementCount":   handleNuGetEntitlementCount,
+	"GameSpyPreAuth":          handleGameSpyPreAuth,
+	"GetCountryList":          handleGetCountryList,
+	"NuGetTos":                handleNuGetTos,
+	"GetLockerURL":            handleGetLockerURL,
+	"NuLookupUserInfo":        handleNuLookupUserInfo,
+	"GetAssociations":         handleGetAssociations,
+	"AddAssociations":         handleAddAssociations,
+	"DeleteAssociations":      handleDeleteAssociations,
+	"SetPresenceStatus":       handleSetPresenceStatus,
+	"PresenceSubscribe":       handlePresenceSubscribe,
+	"ModifySettings":          handleModifySettings,
+	"GetMessages":             handleGetMessages,
+	"GetStats":                handleGetStats,
+	"GetRankedStats":          handleGetRankedStats,
+	"GetStatsForOwners":       handleGetStatsForOwners,
+	"GetRankedStatsForOwners": handleGetRankedStatsForOwners,
+	"GetTopNAndStats":         handleGetTopNAndStats,
+	"UpdateStats":             handleUpdateStats,
+	"SubmitStats":             handleUpdateStats,
+}
+
 func (s *Session) dispatch(pkt Packet) ([]byte, error) {
 	txn := ParamsMap(pkt.Params)["TXN"]
-	handlers := map[string]handler{
-		"Hello":                   handleHello,
-		"NuLogin":                 handleNuLogin,
-		"Login":                   handleNuLogin,
-		"NuAddAccount":            handleNuAddAccount,
-		"NuGetPersonas":           handleNuGetPersonas,
-		"NuLoginPersona":          handleNuLoginPersona,
-		"NuAddPersona":            handleNuAddPersona,
-		"NuSuggestPersonas":       handleNuSuggestPersonas,
-		"NuGetEntitlements":       handleNuGetEntitlements,
-		"NuGetEntitlementCount":   handleNuGetEntitlementCount,
-		"GameSpyPreAuth":          handleGameSpyPreAuth,
-		"GetCountryList":          handleGetCountryList,
-		"NuGetTos":                handleNuGetTos,
-		"GetLockerURL":            handleGetLockerURL,
-		"NuLookupUserInfo":        handleNuLookupUserInfo,
-		"GetAssociations":         handleGetAssociations,
-		"AddAssociations":         handleAddAssociations,
-		"DeleteAssociations":      handleDeleteAssociations,
-		"SetPresenceStatus":       handleSetPresenceStatus,
-		"PresenceSubscribe":       handlePresenceSubscribe,
-		"ModifySettings":          handleModifySettings,
-		"GetMessages":             handleGetMessages,
-		"GetStats":                handleGetStats,
-		"GetRankedStats":          handleGetRankedStats,
-		"GetStatsForOwners":       handleGetStatsForOwners,
-		"GetRankedStatsForOwners": handleGetRankedStatsForOwners,
-		"GetTopNAndStats":         handleGetTopNAndStats,
-		"UpdateStats":             handleUpdateStats,
-		"SubmitStats":             handleUpdateStats,
-	}
-	h, ok := handlers[txn]
+	h, ok := txnHandlers[txn]
 	if !ok {
 		s.log("UNHANDLED TXN=" + txn)
 		return Encode(pkt.Type, pkt.ID, kvs("TXN", txn)), nil
@@ -346,7 +347,7 @@ func handleGetLockerURL(s *Session, pkt Packet) ([]byte, error) {
 
 func handleNuLookupUserInfo(s *Session, pkt Packet) ([]byte, error) {
 	p := ParamsMap(pkt.Params)
-	count := atoi(p["userInfo.[]"])
+	count := listCount(p, "userInfo.[]")
 	resp := kvs("TXN", "NuLookupUserInfo", "userInfo.[]", strconv.Itoa(count))
 	for i := 0; i < count; i++ {
 		name := p[fmt.Sprintf("userInfo.%d.userName", i)]
@@ -519,13 +520,18 @@ func atoi(value string) int {
 	return i
 }
 
+// Each list entry needs at least one parameter, so a count can't exceed len(params).
+func listCount(params map[string]string, key string) int {
+	return max(0, min(atoi(params[key]), len(params)))
+}
+
 func atof(value string) float64 {
 	f, _ := strconv.ParseFloat(value, 64)
 	return f
 }
 
 func parseKeyList(params map[string]string, prefix string) []string {
-	count := atoi(params[prefix+".[]"])
+	count := listCount(params, prefix+".[]")
 	keys := make([]string, 0, count)
 	for i := 0; i < count; i++ {
 		key := params[fmt.Sprintf("%s.%d", prefix, i)]
@@ -540,7 +546,7 @@ func parseOwnerList(params map[string]string) []struct {
 	id  int64
 	typ string
 } {
-	count := atoi(params["owners.[]"])
+	count := listCount(params, "owners.[]")
 	owners := make([]struct {
 		id  int64
 		typ string

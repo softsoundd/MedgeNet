@@ -38,7 +38,7 @@ func handleGetAssociations(s *Session, pkt Packet) ([]byte, error) {
 func handleAddAssociations(s *Session, pkt Packet) ([]byte, error) {
 	p := ParamsMap(pkt.Params)
 	assocType := associationType(p)
-	count := atoi(p["addRequests.[]"])
+	count := listCount(p, "addRequests.[]")
 	ownerID := int64(0)
 	responseOwnerID := int64(0)
 	ownerType := "1"
@@ -77,7 +77,7 @@ func handleAddAssociations(s *Session, pkt Packet) ([]byte, error) {
 func handleDeleteAssociations(s *Session, pkt Packet) ([]byte, error) {
 	p := ParamsMap(pkt.Params)
 	assocType := associationType(p)
-	count := atoi(p["deleteRequests.[]"])
+	count := listCount(p, "deleteRequests.[]")
 	ownerID := int64(0)
 	responseOwnerID := int64(0)
 	ownerType := "1"

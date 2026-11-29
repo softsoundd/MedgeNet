@@ -11,7 +11,6 @@
 #define IDR_MEDGENET_LOGO 2001
 
 #define IDC_HOST           1001
-#define IDC_FESL_PORT      1002
 #define IDC_HTTP_PORT      1003
 #define IDC_SAVE           1004
 #define IDC_SERVER_PRESET  1005
@@ -21,7 +20,6 @@
 #define WM_STATUS      (WM_APP + 1)
 
 #define LOCAL_HOST      "127.0.0.1"
-#define LOCAL_FESL_PORT "18680"
 #define LOCAL_HTTP_PORT "80"
 
 #define DISCLOSURE_CLASS "MedgeNetDisclosureHeader"
@@ -41,7 +39,6 @@ enum ServerPreset {
 static char g_configPath[MAX_PATH];
 static char g_dllPath[MAX_PATH];
 static char g_host[MAX_HOST_LEN] = LOCAL_HOST;
-static char g_feslPort[16] = LOCAL_FESL_PORT;
 static char g_httpPort[16] = LOCAL_HTTP_PORT;
 static HWND g_mainWindow;
 static HANDLE g_worker;
@@ -65,7 +62,6 @@ static HWND g_statusControl;
 static HWND g_hintControl;
 static HWND g_saveButton;
 static HWND g_hostEdit;
-static HWND g_feslPortEdit;
 static HWND g_httpPortEdit;
 
 static void send_settings_toggle(HWND hwnd)
@@ -478,7 +474,6 @@ static HWND create_settings_control(const char* className, const char* text, DWO
 static BOOL is_local_config(void)
 {
     return lstrcmpA(g_host, LOCAL_HOST) == 0 &&
-           lstrcmpA(g_feslPort, LOCAL_FESL_PORT) == 0 &&
            lstrcmpA(g_httpPort, LOCAL_HTTP_PORT) == 0;
 }
 
@@ -506,7 +501,7 @@ static void update_server_layout(HWND hwnd)
 
     if (g_settingsExpanded) {
         SetWindowTextA(g_hintControl, custom ?
-            "Use a MedgeNet host/IP and ports supplied by the server operator." :
+            "Use a MedgeNet host/IP and HTTP port supplied by the server operator." :
             "Use a MedgeNet server running on this PC.");
         MoveWindow(g_saveButton, 20, custom ? 383 : 291, 130, 32, TRUE);
     }
@@ -566,7 +561,6 @@ static void build_paths(void)
 static void load_config(void)
 {
     GetPrivateProfileStringA("Server", "Host", LOCAL_HOST, g_host, sizeof(g_host), g_configPath);
-    GetPrivateProfileStringA("Server", "Port", LOCAL_FESL_PORT, g_feslPort, sizeof(g_feslPort), g_configPath);
     GetPrivateProfileStringA("Server", "HTTPPort", LOCAL_HTTP_PORT, g_httpPort, sizeof(g_httpPort), g_configPath);
 }
 
@@ -574,16 +568,17 @@ static void save_config(HWND hwnd)
 {
     if (selected_server_preset() == SERVER_PRESET_LOCAL) {
         lstrcpyA(g_host, LOCAL_HOST);
-        lstrcpyA(g_feslPort, LOCAL_FESL_PORT);
         lstrcpyA(g_httpPort, LOCAL_HTTP_PORT);
     } else {
         GetDlgItemTextA(hwnd, IDC_HOST, g_host, sizeof(g_host));
-        GetDlgItemTextA(hwnd, IDC_FESL_PORT, g_feslPort, sizeof(g_feslPort));
         GetDlgItemTextA(hwnd, IDC_HTTP_PORT, g_httpPort, sizeof(g_httpPort));
     }
     WritePrivateProfileStringA("Server", "Host", g_host, g_configPath);
-    WritePrivateProfileStringA("Server", "Port", g_feslPort, g_configPath);
     WritePrivateProfileStringA("Server", "HTTPPort", g_httpPort, g_configPath);
+
+    /* The game always connects to FESL port 18680, so a Port key has no effect. */
+    WritePrivateProfileStringA("Server", "Port", NULL, g_configPath);
+
     SetDlgItemTextA(hwnd, IDC_STATUS, selected_server_preset() == SERVER_PRESET_LOCAL ?
                     "Saved local server configuration." :
                     "Saved custom server configuration.");
@@ -594,6 +589,7 @@ static BOOL adjust_debug_privilege(void)
     HANDLE token;
     TOKEN_PRIVILEGES tp;
     LUID luid;
+    BOOL adjusted;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token))
         return FALSE;
     if (!LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid)) {
@@ -604,9 +600,10 @@ static BOOL adjust_debug_privilege(void)
     tp.PrivilegeCount = 1;
     tp.Privileges[0].Luid = luid;
     tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-    AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), NULL, NULL);
+    adjusted = AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), NULL, NULL) &&
+               GetLastError() != ERROR_NOT_ALL_ASSIGNED;
     CloseHandle(token);
-    return GetLastError() != ERROR_NOT_ALL_ASSIGNED;
+    return adjusted;
 }
 
 static DWORD find_process(const char* name)
@@ -797,21 +794,15 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
         g_hostEdit = create_custom_control("EDIT", g_host, WS_CHILD | WS_VISIBLE | WS_BORDER |
                                            WS_TABSTOP | ES_AUTOHSCROLL,
                                            132, 292, 290, 24, hwnd, (HMENU)IDC_HOST);
-        create_custom_control("STATIC", "FESL port", WS_CHILD | WS_VISIBLE | SS_NOPREFIX,
-                              20, 332, 92, 20, hwnd, NULL);
-        g_feslPortEdit = create_custom_control("EDIT", g_feslPort, WS_CHILD | WS_VISIBLE | WS_BORDER |
-                                               WS_TABSTOP | ES_AUTOHSCROLL,
-                                               132, 328, 86, 24, hwnd, (HMENU)IDC_FESL_PORT);
         create_custom_control("STATIC", "HTTP port", WS_CHILD | WS_VISIBLE | SS_NOPREFIX,
-                              244, 332, 80, 20, hwnd, NULL);
+                              20, 332, 92, 20, hwnd, NULL);
         g_httpPortEdit = create_custom_control("EDIT", g_httpPort, WS_CHILD | WS_VISIBLE | WS_BORDER |
                                                WS_TABSTOP | ES_AUTOHSCROLL,
-                                               336, 328, 86, 24, hwnd, (HMENU)IDC_HTTP_PORT);
+                                               132, 328, 86, 24, hwnd, (HMENU)IDC_HTTP_PORT);
 
         g_saveButton = create_settings_control("BUTTON", "Save settings", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                                                20, 292, 130, 32, hwnd, (HMENU)IDC_SAVE);
         SendMessageA(g_hostEdit, EM_LIMITTEXT, MAX_HOST_LEN - 1, 0);
-        SendMessageA(g_feslPortEdit, EM_LIMITTEXT, 5, 0);
         SendMessageA(g_httpPortEdit, EM_LIMITTEXT, 5, 0);
         update_server_layout(hwnd);
         return 0;

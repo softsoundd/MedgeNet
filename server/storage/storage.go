@@ -83,7 +83,8 @@ type Store struct {
 }
 
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	// Pragmas in the DSN apply to every pooled connection, unlike PRAGMA statements run through db.Exec.
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +103,6 @@ func (s *Store) Close() error {
 func (s *Store) Init() error {
 	_, err := s.db.Exec(`
 PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS accounts (
     id INTEGER PRIMARY KEY,
     nuid TEXT UNIQUE NOT NULL,
@@ -1042,9 +1042,13 @@ func hashPassword(password string) string {
 
 func verifyPassword(password string, stored string) bool {
 	parts := strings.Split(stored, "$")
+
+	// A stored value without the scheme prefix is a plain password,
+	// which ValidateAccount replaces with a hash after the next successful login.
 	if len(parts) != 4 || parts[0] != passwordScheme {
 		return hmac.Equal([]byte(stored), []byte(password))
 	}
+
 	iterations, err := strconv.Atoi(parts[1])
 	if err != nil {
 		return false

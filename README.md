@@ -42,7 +42,7 @@ in this repo are pre-configured to connect to the "main" MedgeNet server
 The client log is written beside `MedgeNetClient.dll`.
 
 **Optional but recommended:** The [release builds](https://github.com/softsoundd/MedgeNet/releases) also include the `MedgeNet Game UI Files` folder.
-This contains modified localisation files that remove "EA" wording and unecessary fields in the account creation scene.
+This contains modified localisation files that remove "EA" wording and unnecessary fields in the account creation scene.
 Copy the contents of this folder across to `<path-to-game>\TdGame` (overwrite the files).
 
 If you use [Mirror's Edge Tweaks](https://github.com/softsoundd/MirrorsEdgeTweaks), keep its "Skip Online Check" setting disabled, 
@@ -98,8 +98,9 @@ By default the server listens on:
 - FESL: `0.0.0.0:18680`
 - HTTP/FileLocker: `0.0.0.0:80`
 
-Runtime data such as the SQLite database, logs and uploaded ghosts are created
-beside the running server.
+Clients always connect to FESL port 18680, so the server must stay reachable on that port.
+
+Runtime data such as the SQLite database, logs and uploaded ghosts are created in the server's working directory.
 
 ## Run the server with Docker
 
@@ -148,10 +149,10 @@ The launcher and DLL read `MedgeNetClient.ini`:
 ```ini
 [Server]
 Host=127.0.0.1
-Port=18680
 HTTPPort=80
 ```
 
-Use `127.0.0.1` for a server running on the same PC. For a public or LAN server,
-set `Host` to that server's hostname or IP address. `HTTPPort` must match the
-server's HTTP/FileLocker port.
+Use `127.0.0.1` for a server running on the same PC.
+For a public or LAN server, set `Host` to that server's hostname or IP address.
+`HTTPPort` must match the server's HTTP/FileLocker port.
+The game always connects to FESL port 18680, so the server must accept FESL connections on that port.

@@ -41,7 +41,10 @@ func main() {
 	go func() { errs <- locker.NewServer(cfg, log, store).Listen(ctx) }()
 
 	err = <-errs
-	if err != nil && ctx.Err() == nil {
+	signalled := ctx.Err() != nil
+	stop()
+	<-errs
+	if err != nil && !signalled {
 		log.Write("INIT", "server error: "+err.Error())
 		os.Exit(1)
 	}

@@ -1,8 +1,4 @@
-/*
- * MedgeNet Client DLL
- *
- * Applies the runtime patches used by the MedgeNet launcher path.
- */
+/* Patches Mirror's Edge in memory after MedgeNetLauncher injects this DLL. */
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -33,14 +29,12 @@ void *__cdecl memset(void *dst, int value, size_t len)
 #define LOG_FILE    "MedgeNetClient.log"
 
 #define DEFAULT_HOST "127.0.0.1"
-#define DEFAULT_PORT 18680
 #define DEFAULT_HTTP_PORT 80
 
 #define MAX_HOST_LEN 64
 #define MAX_URL_LEN 1024
 
 static char g_host[MAX_HOST_LEN];
-static int  g_port;
 static int  g_http_port;
 static char g_ini_path[MAX_PATH];
 static char g_log_path[MAX_PATH];
@@ -91,19 +85,7 @@ typedef struct MedgeNetExeProfile {
 
 static const MedgeNetExeProfile *g_profile;
 
-/*
- * Stat-write deadlock fix: capture-and-call UE3 ProcessTick.
- *
- * During loading, the UE3 tick loop pauses.  FeslConnection::Tick continues
- * via a DirtySock timer at 62/sec.  We hook it and call ProcessTick (the UE3
- * online subsystem tick) which handles EVERYTHING: file locker tick (processes
- * the ghost PUT response), NetworkTick, UE3 ProcessEvent (fires delegates),
- * system handler dispatcher (calls SubmitTransaction on pending TXNs).
- *
- * ProcessTick's ECX (this) is captured via an inline hook during normal
- * gameplay.  During loading, we reuse the captured pointer.
- */
-/* ProcessTick prologue (7 bytes):
+/* install_process_tick_hook copies ProcessTick's first 7 bytes into g_pt_trampoline:
  *   8B 41 C4           mov eax, [ecx-0x3C]
  *   D9 44 24 04        fld dword ptr [esp+4]
  */
@@ -111,7 +93,6 @@ static const unsigned char EXPECT_PROCESS_TICK[] = {
     0x8B, 0x41, 0xC4, 0xD9, 0x44, 0x24, 0x04
 };
 
-/* Expected original bytes for verification */
 static const unsigned char EXPECT_SET_SECURE[]  = {
     0x8B, 0x4C, 0x24, 0x04, 0x33, 0xC0, 0x83, 0x7C
 };
@@ -138,7 +119,6 @@ static const unsigned char EXPECT_PROTO_HTTP_REQUEST[] = {
     0x8B, 0x4C, 0x24, 0x10, 0x8B, 0x44, 0x24, 0x04
 };
 
-/* Patch data */
 static const unsigned char PATCH_SET_SECURE[]  = { 0xC3 };
 static const unsigned char PATCH_SECURE_FLAG[] = { 0x31, 0xFF, 0x90 };
 static const unsigned char PATCH_FESL_PACKET_DEFAULT[] = {
@@ -288,6 +268,7 @@ static void log_dec_ulong(unsigned long v)
     }
 }
 
+/* Logs [FAIL] and [SKIP] results and ignores [OK], which the summary line covers. */
 static void log_line(const char *status, const char *name, unsigned long addr)
 {
     if (status[1] == 'F') {
@@ -328,13 +309,11 @@ static void build_paths(void)
     }
     slash[1] = '\0';
 
-    /* INI path */
     p = g_ini_path;
     { const char *s = dir; while (*s) *p++ = *s++; }
     { const char *s = INI_FILE; while (*s) *p++ = *s++; }
     *p = '\0';
 
-    /* Log path */
     p = g_log_path;
     { const char *s = dir; while (*s) *p++ = *s++; }
     { const char *s = LOG_FILE; while (*s) *p++ = *s++; }
@@ -594,7 +573,7 @@ static int install_trampoline(unsigned long addr, const unsigned char *expect,
 
 static void log_reopen(void);
 
-/* --- UE3 RestartLevel race fix -------------------------------------- */
+/* ── RestartLevel Race Fix ─────────────────────────────────────────── */
 
 #define UE_OBJECT_OUTER_OFFSET       0x28
 #define UE_OBJECT_NAME_OFFSET        0x2C
@@ -602,7 +581,7 @@ static void log_reopen(void);
 #define UE_ACTOR_WORLDINFO_OFFSET    0x9C
 #define UE_WORLDINFO_GAME_OFFSET     0x0CC4
 #define UE_FNAME_ENTRY_WIDE_OFFSET   0x10
-#define UE_PROCESS_EVENT_STOLEN_LEN  13
+#define UE_PROCESS_EVENT_STOLEN_LEN  9  /* The je at +11 would jump relative to the trampoline. */
 #define UE_MAX_OBJECT_SCAN           500000
 
 typedef struct UEArray {
@@ -627,7 +606,6 @@ static unsigned char g_process_event_trampoline[32];
 static unsigned long g_process_event_trampoline_addr;
 static volatile LONG g_restart_fix_in_process_event;
 static volatile unsigned long g_restart_fix_intercepts;
-static volatile unsigned long g_restart_fix_function_resolves;
 static volatile unsigned long g_restart_fix_resolve_attempts;
 
 static int call_original_process_event(UEObject *object, UEFunction *function,
@@ -783,12 +761,7 @@ static int ue_resolve_restart_functions(void)
         g_ue_fn_restart_race =
             ue_find_function("TdGame", "TdSPLevelRace", "RestartRace");
 
-    if (g_ue_fn_restart_level && g_ue_fn_restart_race) {
-        if (g_restart_fix_function_resolves == 0)
-            g_restart_fix_function_resolves = 1;
-        return 1;
-    }
-    return 0;
+    return g_ue_fn_restart_level && g_ue_fn_restart_race;
 }
 
 static UEObject *ue_current_level_race_game(UEObject *controller)
@@ -906,18 +879,10 @@ static int install_restartlevel_race_fix(void)
 
 static void read_config(void)
 {
-    char port_buf[16];
     char http_port_buf[16];
 
     GetPrivateProfileStringA(INI_SECTION, "Host", DEFAULT_HOST,
                              g_host, MAX_HOST_LEN, g_ini_path);
-
-    GetPrivateProfileStringA(INI_SECTION, "Port", "18680",
-                             port_buf, sizeof(port_buf), g_ini_path);
-
-    g_port = 0;
-    { const char *p = port_buf; while (*p >= '0' && *p <= '9') { g_port = g_port * 10 + (*p - '0'); p++; } }
-    if (g_port == 0) g_port = DEFAULT_PORT;
 
     GetPrivateProfileStringA(INI_SECTION, "HTTPPort", "80",
                              http_port_buf, sizeof(http_port_buf), g_ini_path);
@@ -1049,6 +1014,14 @@ static void install_protohttp_url_hooks(void)
 
 /* ── ProcessTick Capture Hook ──────────────────────────────────────── */
 
+/*
+ * The UE3 tick loop pauses during loading,
+ * but FeslConnection::Tick keeps running from a DirtySock timer.
+ * detour_FeslConnUpdate calls ProcessTick from that timer when the main tick stalls,
+ * so ghost uploads and stat writes that are in flight during a load still complete.
+ * capture_ProcessTick records ProcessTick's this pointer during normal play for those calls.
+ */
+
 static volatile unsigned long g_process_tick_ecx = 0;
 static volatile unsigned long g_pt_counter = 0;
 static volatile long g_in_process_tick = 0;
@@ -1089,7 +1062,6 @@ static void tick_http_locker(void)
 }
 
 static volatile unsigned long g_locker_prev_state = 0;
-static volatile unsigned long g_locker_put_success_replays = 0;
 
 static void diag_locker_state(void)
 {
@@ -1107,7 +1079,6 @@ static void diag_locker_state(void)
     if (state == 0 && g_locker_prev_state != 0) {
         unsigned long err = 0, lastResult = 0;
         unsigned long callback = 0, userData = 0, responseData;
-        int replayed = 0;
         if (!IsBadReadPtr((void *)(locker + 0x1DDEC), 4))
             err = *(unsigned long *)(locker + 0x1DDEC);
         if (!IsBadReadPtr((void *)(locker + 0x1DDE8), 4))
@@ -1123,8 +1094,6 @@ static void diag_locker_state(void)
         {
             LockerCallback_t cb = (LockerCallback_t)callback;
             cb((void *)locker, 1, (void *)responseData, (void *)userData);
-            g_locker_put_success_replays++;
-            replayed = 1;
         }
 
         if (err != 0 || lastResult == 0xFFFFFFFF) {
@@ -1142,11 +1111,10 @@ static void diag_locker_state(void)
     g_locker_prev_state = state;
 }
 
-/* Trampoline: execute stolen 7-byte prologue, then JMP to original+7.
- * Must be PAGE_EXECUTE_READWRITE (set in install function). */
+/* Holds ProcessTick's first 7 bytes and a jump to the rest of ProcessTick.
+ * Bytes 12 to 15 hold its own address, which capture_ProcessTick jumps through. */
 static unsigned char g_pt_trampoline[16];
 
-/* Capture stub: saves ECX, increments counter, then jumps to trampoline */
 __declspec(naked) static void capture_ProcessTick(void)
 {
     __asm {
@@ -1172,7 +1140,6 @@ static int install_process_tick_hook(void)
     if (!verify_bytes(target, profile->expect_process_tick, profile->expect_process_tick_len))
         return 0;
 
-    /* Build trampoline: stolen 7 bytes + JMP back to original+7 */
     g_pt_trampoline[0]  = 0x8B;  /* mov eax, [ecx-0x3C] */
     g_pt_trampoline[1]  = 0x41;
     g_pt_trampoline[2]  = 0xC4;
@@ -1180,7 +1147,7 @@ static int install_process_tick_hook(void)
     g_pt_trampoline[4]  = 0x44;
     g_pt_trampoline[5]  = 0x24;
     g_pt_trampoline[6]  = 0x04;
-    g_pt_trampoline[7]  = 0xE9;  /* jmp rel32 back to original+7 */
+    g_pt_trampoline[7]  = 0xE9;  /* jmp rel32 to ProcessTick + 7 */
     {
         unsigned long jmp_addr = (unsigned long)&g_pt_trampoline[7];
         long back_rel = (long)((target + 7) - (jmp_addr + 5));
@@ -1189,14 +1156,12 @@ static int install_process_tick_hook(void)
         g_pt_trampoline[10] = (unsigned char)((back_rel >> 16) & 0xFF);
         g_pt_trampoline[11] = (unsigned char)((back_rel >> 24) & 0xFF);
     }
-    /* Store trampoline entry address for the capture stub's indirect JMP */
     *(unsigned long *)&g_pt_trampoline[12] = (unsigned long)&g_pt_trampoline[0];
 
     if (!VirtualProtect((void *)g_pt_trampoline, sizeof(g_pt_trampoline),
                         PAGE_EXECUTE_READWRITE, &old))
         return 0;
 
-    /* Patch ProcessTick prologue: JMP capture_stub + 2 NOPs */
     rel = (long)(capture_addr - (target + 5));
     jmp_patch[0] = 0xE9;
     jmp_patch[1] = (unsigned char)(rel & 0xFF);
@@ -1209,22 +1174,16 @@ static int install_process_tick_hook(void)
     return patch_bytes(target, jmp_patch, 7);
 }
 
-/* ── FeslConnection::Tick Detour ──────────────────────────────────── */
+/* ── FeslConnection::Tick Detour ───────────────────────────────────── */
 
-/* IEEE 754 for 0.016f (approx 1/60s) */
+/* Bit pattern of 0.016f, the delta time that detour_FeslConnUpdate passes to ProcessTick. */
 #define FLOAT_16MS 0x3C83126F
 
-/*
- * Stale-tick detection: g_pt_counter is incremented by the capture stub
- * on every UE3 ProcessTick call.  g_pt_last_seen tracks the last value
- * we observed.  g_pt_stale counts how many transport ticks passed with
- * no ProcessTick activity.  After ~30 stale ticks (~0.5s), we conclude
- * the UE3 tick is paused (loading scene) and start calling ProcessTick.
- */
+/* capture_ProcessTick increments g_pt_counter on every ProcessTick.
+ * When it stays unchanged for PT_STALE_THRESHOLD transport ticks (about half a second),
+ * detour_FeslConnUpdate treats the main tick as paused and calls ProcessTick itself. */
 static unsigned long g_pt_last_seen = 0;
 static unsigned long g_pt_stale = 0;
-static volatile unsigned long g_pt_max_stale = 0;
-static volatile unsigned long g_pt_calls_as_stale = 0;
 
 #define PT_STALE_THRESHOLD 30
 
@@ -1239,12 +1198,10 @@ __declspec(naked) static void detour_FeslConnUpdate(void)
         cmp  dword ptr [g_in_process_tick], 0
         jne  _reentrant
 
-        /* Clear GOSManager+0x1D4 busy flag on EVERY tick.
-         * This flag is left at 4 after stat reads complete.
-         * GOSManager_SubmitTxn only proceeds when it's 0.
-         * The ghost save callback fires within ProcessTick (which runs
-         * every frame), so the flag must be 0 BEFORE that frame starts.
-         * Our transport tick fires between frames, clearing it just in time. */
+        /* Clear the GOSManager+0x1D4 busy flag, which stat reads leave at 4
+         * and which stops GOSManager_SubmitTxn from running.
+         * The ghost save callback submits stats from inside ProcessTick,
+         * and this tick runs between frames, so the flag is clear by then. */
         mov  eax, dword ptr [g_network_obj_addr]
         mov  eax, [eax]
         test eax, eax
@@ -1255,7 +1212,6 @@ __declspec(naked) static void detour_FeslConnUpdate(void)
         call tick_http_locker
         call diag_locker_state
 
-        /* Update stale-tick counter */
         mov  eax, dword ptr [g_pt_counter]
         cmp  eax, dword ptr [g_pt_last_seen]
         je   _counter_stale
@@ -1264,18 +1220,8 @@ __declspec(naked) static void detour_FeslConnUpdate(void)
         jmp  _just_original
     _counter_stale:
         inc  dword ptr [g_pt_stale]
-        mov  eax, dword ptr [g_pt_stale]
-        cmp  eax, dword ptr [g_pt_max_stale]
-        jbe  _no_max_update
-        mov  dword ptr [g_pt_max_stale], eax
-    _no_max_update:
-
-        /* Only call ProcessTick after sustained stall */
         cmp  dword ptr [g_pt_stale], PT_STALE_THRESHOLD
         jb   _just_original
-        inc  dword ptr [g_pt_calls_as_stale]
-
-        /* Need captured ECX */
         cmp  dword ptr [g_process_tick_ecx], 0
         je   _just_original
 
@@ -1316,12 +1262,9 @@ static void apply_patches(void)
     if (!profile)
         return;
 
-    /* Patch 0: Raise FESL app packet limit from 0x1FA0 to 0x10000.
-     *
-     * FeslConn allocates ProtoSSL buffers as configMax + 0x80, and the
-     * ProtoSSL receive check compares packet length against that allocation.
-     * Patching the config default keeps allocation and validation in sync.
-     */
+    /* Raise the FESL packet limit from 0x1FA0 to 0x10000.
+     * FeslConn sizes its ProtoSSL buffers as this default plus 0x80,
+     * and ProtoSSL checks received lengths against them, so both follow the new limit. */
     if (verify_bytes(profile->fesl_packet_default, profile->expect_fesl_packet_default,
                      profile->expect_fesl_packet_default_len)) {
         ok = patch_bytes(profile->fesl_packet_default, PATCH_FESL_PACKET_DEFAULT,
@@ -1333,7 +1276,7 @@ static void apply_patches(void)
                  profile->fesl_packet_default);
     }
 
-    /* Patch 1: NOP ProtoHttpSetSecure -> ret */
+    /* Make ProtoHttpSetSecure return immediately, so ProtoHttp stays on plain HTTP. */
     if (verify_bytes(profile->proto_http_set_secure, profile->expect_set_secure,
                      profile->expect_set_secure_len)) {
         ok = patch_bytes(profile->proto_http_set_secure, PATCH_SET_SECURE,
@@ -1345,7 +1288,7 @@ static void apply_patches(void)
                  profile->proto_http_set_secure);
     }
 
-    /* Patch 2: Force ProtoHTTP secure flag to 0 */
+    /* Force ProtoHttp's secure flag to 0. */
     if (verify_bytes(profile->proto_http_secure_flag, profile->expect_secure_flag,
                      profile->expect_secure_flag_len)) {
         ok = patch_bytes(profile->proto_http_secure_flag, PATCH_SECURE_FLAG,
@@ -1359,15 +1302,9 @@ static void apply_patches(void)
 
     install_protohttp_url_hooks();
 
-    /* Patch 3: Redirect FESL hostname push to our buffer */
+    /* Point the pDefHost argument of ProtoSSL_Connect at g_host. */
     if (verify_bytes(profile->fesl_push_hostname, profile->expect_push_host,
                      profile->expect_push_host_len)) {
-        /*
-         * Original: push <profile fesl.ea.com string>
-         * Patched:  68 XX XX XX XX    push <address of g_host>
-         *
-         * Redirects the pDefHost parameter of ProtoSSL_Connect.
-         */
         unsigned char push_patch[5];
         unsigned long host_addr = (unsigned long)g_host;
         push_patch[0] = 0x68;
@@ -1384,14 +1321,9 @@ static void apply_patches(void)
                  profile->fesl_push_hostname);
     }
 
-    /* Patch 4: Overwrite the static "fesl.ea.com" string in .rdata
-     *
-     * ProtoSSL_Connect receives BOTH pDefHost (the push we patched above)
-     * AND pAddr (from FeslConfig override buffer, passed via [params+4]).
-     * When the override is empty, ProtoSSL falls back to using the string
-     * at the profile's fesl.ea.com string for DNS resolution. Overwriting it
-     * ensures ALL code paths that reference this string get our hostname.
-     */
+    /* Overwrite the fesl.ea.com string,
+     * which ProtoSSL resolves when the FeslConfig override buffer is empty.
+     * Only 11 characters fit, so longer hosts rely on the pDefHost and pAddr patches. */
     {
         unsigned char host_buf[12];
         unsigned int i;
@@ -1403,7 +1335,7 @@ static void apply_patches(void)
                  profile->fesl_hostname_str);
     }
 
-    /* Patch 5: Force pAddr to point to static hostname string */
+    /* Load pAddr from g_host instead of the FeslConfig override buffer. */
     if (verify_bytes(profile->fesl_load_paddr, profile->expect_load_paddr,
                      profile->expect_load_paddr_len)) {
         unsigned char paddr_patch[6];
@@ -1422,15 +1354,10 @@ static void apply_patches(void)
         log_line("[SKIP] ", "Force pAddr (verify failed)", profile->fesl_load_paddr);
     }
 
-    /* Patch 6: Force PUT handler to always proceed to parse.
-     *
-     * The EASO locker PUT handler checks
-     * bodyReceived < bodyTotal before parsing the response XML.
-     * bodyReceived is advanced by a progress callback that defaults to
-     * a no-op stub.  Without a real callback, bodyReceived
-     * never advances and the handler returns without parsing.
-     * Changing jge (0x7D) to jmp (0xEB) at the profile site forces parsing.
-     */
+    /* Force the locker PUT handler to parse the response.
+     * The handler waits until bodyReceived reaches bodyTotal,
+     * but bodyReceived only advances from a progress callback,
+     * which the game leaves as a no-op. */
     {
         static const unsigned char expect_jge = 0x7D;
         static const unsigned char patch_jmp  = 0xEB;
@@ -1445,19 +1372,10 @@ static void apply_patches(void)
         }
     }
 
-    /* Patch 7: NOP the busy-flag guard in GOSManager_SubmitTxn.
-     *
-     * GOSManager_SubmitTxn checks a byte at GOSManager+0x1D4.
-     * If non-zero, it skips the entire TXN preparation.  The flag is left
-     * at 4 ("completed") after stat reads and is only reset by a tick that
-     * runs within ProcessTick's handler dispatcher.  When FlushOnlineStats
-     * fires from the ghost save callback (ALSO within ProcessTick), the
-     * handler dispatcher has already re-set the flag to 4 earlier in the
-     * same frame.  NOPing the guard lets SubmitTxn always proceed.
-     *
-     *   Profile site: 0F 85 B6 00 00 00   jne skip_all  (6 bytes)
-     *   Patched to: 90 90 90 90 90 90   nop x6
-     */
+    /* Remove the GOSManager+0x1D4 busy check from GOSManager_SubmitTxn.
+     * When the ghost save callback runs FlushOnlineStats inside ProcessTick,
+     * the handler dispatcher has already set the flag to 4 earlier in that frame,
+     * so the check would skip the stat write. */
     {
         static const unsigned char expect_jne[] = { 0x0F, 0x85, 0xB6, 0x00, 0x00, 0x00 };
         static const unsigned char patch_nop6[] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
@@ -1472,7 +1390,6 @@ static void apply_patches(void)
         }
     }
 
-    /* Patch 7: Capture ProcessTick ECX via inline hook */
     {
         ok = install_process_tick_hook();
         log_line(ok ? "[OK]   " : "[SKIP] ",
@@ -1481,9 +1398,8 @@ static void apply_patches(void)
 
     install_restartlevel_race_fix();
 
-    /* Patch 7: Hook FeslConnection::Tick vtable to call ProcessTick
-     * during loading, replacing the paused UE3 tick loop.
-     */
+    /* Route FeslConnection::Tick through detour_FeslConnUpdate,
+     * which keeps ProcessTick running while the main tick is paused. */
     {
         unsigned long vtable_slot = profile->fesl_conn_vtable_tick;
         unsigned long expected_fn = profile->fesl_conn_update;
@@ -1512,19 +1428,6 @@ static void log_reopen(void)
                         NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (g_log != INVALID_HANDLE_VALUE)
         SetFilePointer(g_log, 0, NULL, FILE_END);
-}
-
-static void probe_txn_pointers(void)
-{
-    log_reopen();
-    log_str("\r\n[DIAG] pt_counter="); log_hex(g_pt_counter);
-    log_str(" max_stale="); log_hex(g_pt_max_stale);
-    log_str(" calls_stale="); log_hex(g_pt_calls_as_stale);
-    log_str(" captured_ecx="); log_hex(g_process_tick_ecx);
-    log_str(" restart_resolved="); log_hex(g_restart_fix_function_resolves);
-    log_str(" restart_intercepts="); log_hex(g_restart_fix_intercepts);
-    log_str("\r\n");
-    log_close();
 }
 
 static DWORD WINAPI patch_heap_thread(LPVOID param)
@@ -1583,6 +1486,8 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
     (void)lpvReserved;
 
     if (fdwReason == DLL_PROCESS_ATTACH) {
+        HANDLE thread;
+
         g_module_instance = hinstDLL;
         build_paths();
         read_config();
@@ -1592,8 +1497,6 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         log_str(MEDGENET_VERSION_STRING);
         log_str("\r\nServer: ");
         log_str(g_host);
-        log_str(":");
-        log_dec_ulong((unsigned long)g_port);
         log_str(" (HTTP ");
         log_dec_ulong((unsigned long)g_http_port);
         log_str(")\r\n");
@@ -1629,7 +1532,9 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         }
         log_close();
 
-        CreateThread(NULL, 0, patch_heap_thread, NULL, 0, NULL);
+        thread = CreateThread(NULL, 0, patch_heap_thread, NULL, 0, NULL);
+        if (thread)
+            CloseHandle(thread);
     }
 
     return TRUE;

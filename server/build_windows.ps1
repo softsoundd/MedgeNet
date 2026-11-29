@@ -10,10 +10,12 @@ if (-not (Test-Path $Go)) {
 
 Write-Host "Running Go tests..."
 & $Go test ./...
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Building medgenet-go.exe..."
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 & $Go build -o "dist\medgenet-go.exe" .
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not (Test-Path "dist\server.ini")) {
     Copy-Item "server.example.ini" "dist\server.ini"
