@@ -653,34 +653,45 @@ static BOOL process_ready(DWORD pid)
     return has_module(pid, "openal32.dll") || has_module(pid, "d3d9.dll");
 }
 
-static BOOL inject_dll(HANDLE process)
+enum InjectResult {
+    INJECT_FAILED,
+    INJECT_LOADED,
+    INJECT_REFUSED
+};
+
+static InjectResult inject_dll(HANDLE process)
 {
     SIZE_T size = lstrlenA(g_dllPath) + 1;
-    void* remote = VirtualAllocEx(process, NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    void* remote;
     HANDLE thread;
     HMODULE kernel32;
     FARPROC loadLibrary;
-    if (!remote) return FALSE;
+    DWORD loadedModule;
+    BOOL refused;
+    if (GetFileAttributesA(g_dllPath) == INVALID_FILE_ATTRIBUTES) return INJECT_FAILED;
+    remote = VirtualAllocEx(process, NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!remote) return INJECT_FAILED;
     if (!WriteProcessMemory(process, remote, g_dllPath, size, NULL)) {
         VirtualFreeEx(process, remote, 0, MEM_RELEASE);
-        return FALSE;
+        return INJECT_FAILED;
     }
     kernel32 = GetModuleHandleA("kernel32.dll");
     loadLibrary = GetProcAddress(kernel32, "LoadLibraryA");
     thread = CreateRemoteThread(process, NULL, 0, (LPTHREAD_START_ROUTINE)loadLibrary, remote, 0, NULL);
     if (!thread) {
         VirtualFreeEx(process, remote, 0, MEM_RELEASE);
-        return FALSE;
+        return INJECT_FAILED;
     }
     WaitForSingleObject(thread, INFINITE);
+    refused = GetExitCodeThread(thread, &loadedModule) && loadedModule == 0;
     CloseHandle(thread);
     VirtualFreeEx(process, remote, 0, MEM_RELEASE);
-    return TRUE;
+    return refused ? INJECT_REFUSED : INJECT_LOADED;
 }
 
-static void wait_for_process_exit(HANDLE process)
+static void wait_for_process_exit(HANDLE process, const char* status)
 {
-    set_status_async("MedgeNet is running in-game.");
+    set_status_async(status);
     while (InterlockedCompareExchange(&g_waiting, 1, 1)) {
         DWORD waitResult = WaitForSingleObject(process, 500);
         if (waitResult == WAIT_OBJECT_0)
@@ -699,6 +710,7 @@ static DWORD WINAPI injector_thread(LPVOID)
     while (InterlockedCompareExchange(&g_waiting, 1, 1)) {
         DWORD pid = find_process("MirrorsEdge.exe");
         HANDLE process;
+        InjectResult result;
         if (!pid) {
             Sleep(500);
             continue;
@@ -710,8 +722,7 @@ static DWORD WINAPI injector_thread(LPVOID)
             continue;
         }
         if (has_module(pid, "MedgeNetClient.dll")) {
-            set_status_async("MedgeNet is already running in-game.");
-            wait_for_process_exit(process);
+            wait_for_process_exit(process, "MedgeNet is already running in-game.");
             CloseHandle(process);
             if (InterlockedCompareExchange(&g_waiting, 1, 1))
                 set_status_async("Game is not running.");
@@ -724,9 +735,11 @@ static DWORD WINAPI injector_thread(LPVOID)
             Sleep(500);
             continue;
         }
-        if (inject_dll(process)) {
-            set_status_async("MedgeNet is ready.");
-            wait_for_process_exit(process);
+        result = inject_dll(process);
+        if (result != INJECT_FAILED) {
+            wait_for_process_exit(process, result == INJECT_LOADED ?
+                                  "MedgeNet is running in-game." :
+                                  "Could not patch the game. See MedgeNetClient.log.");
             CloseHandle(process);
             if (InterlockedCompareExchange(&g_waiting, 1, 1))
                 set_status_async("Game is not running.");

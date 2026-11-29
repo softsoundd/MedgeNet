@@ -45,6 +45,9 @@ The client log is written beside `MedgeNetClient.dll`.
 This contains modified localisation files that remove "EA" wording and unecessary fields in the account creation scene.
 Copy the contents of this folder across to `<path-to-game>\TdGame` (overwrite the files).
 
+If you use [Mirror's Edge Tweaks](https://github.com/softsoundd/MirrorsEdgeTweaks), keep its "Skip Online Check" setting disabled, 
+otherwise it skips every online login so the game never connects to MedgeNet.
+
 ## Build requirements
 
 Client build:

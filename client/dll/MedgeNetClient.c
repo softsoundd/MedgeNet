@@ -50,8 +50,7 @@ static HINSTANCE g_module_instance;
 
 typedef struct MedgeNetExeProfile {
     const char *name;
-    unsigned long exe_size;
-    unsigned char sha256[32];
+    const char *drm_section;
     unsigned long proto_http_set_secure;
     unsigned long proto_http_secure_flag;
     unsigned long proto_http_get;
@@ -146,39 +145,11 @@ static const unsigned char PATCH_FESL_PACKET_DEFAULT[] = {
     0xC7, 0x47, 0x0C, 0x00, 0x00, 0x01, 0x00
 };
 
+/* GOG also matches Steam and EA App executables, so it must come after them. */
 static const MedgeNetExeProfile g_profiles[] = {
     {
-        "GOG",
-        31596544,
-        {
-            0x58, 0xDE, 0x3D, 0xF2, 0x1F, 0x40, 0xE9, 0x95,
-            0x3E, 0x00, 0xBE, 0x92, 0xF7, 0x74, 0x90, 0x97,
-            0x83, 0x2B, 0xAD, 0x02, 0xE5, 0xB6, 0x57, 0xD8,
-            0x48, 0x5C, 0xDB, 0x61, 0xF3, 0x60, 0xA3, 0xDD
-        },
-        0x01664300, 0x0165E076, 0x0165E6D0, 0x0165E6F0,
-        0x0165ED40, 0x015B9648, 0x01D88380, 0x015CCFD3,
-        0x015B9640, 0x01D88368, 0x015B9680, 0x011C8DC0,
-        0x0206E3F0, 0x01664380, 0x0206E4D0, 0x0206E4D4,
-        0x0165D120, 0x0206E414, 0x0165CE47, 0x015E97BD,
-        EXPECT_SET_SECURE, sizeof(EXPECT_SET_SECURE),
-        EXPECT_SECURE_FLAG, sizeof(EXPECT_SECURE_FLAG),
-        EXPECT_PUSH_HOST_GOG, sizeof(EXPECT_PUSH_HOST_GOG),
-        EXPECT_LOAD_PADDR, sizeof(EXPECT_LOAD_PADDR),
-        EXPECT_FESL_PACKET_DEFAULT, sizeof(EXPECT_FESL_PACKET_DEFAULT),
-        EXPECT_PROCESS_TICK, sizeof(EXPECT_PROCESS_TICK)
-        , EXPECT_PROTO_HTTP_GET, sizeof(EXPECT_PROTO_HTTP_GET),
-        EXPECT_PROTO_HTTP_REQUEST, sizeof(EXPECT_PROTO_HTTP_REQUEST)
-    },
-    {
         "Steam",
-        31946072,
-        {
-            0xA0, 0xF6, 0x53, 0xB6, 0x3B, 0x29, 0x9D, 0x5D,
-            0x38, 0x99, 0xB8, 0xB4, 0xFA, 0x6E, 0x4D, 0x47,
-            0xEE, 0xB3, 0x90, 0xBF, 0x26, 0xB1, 0xF0, 0x20,
-            0x71, 0x04, 0x82, 0xEA, 0xBF, 0xE2, 0x97, 0xF0
-        },
+        ".bind",
         0x01664300, 0x0165E076, 0x0165E6D0, 0x0165E6F0,
         0x0165ED40, 0x015B9648, 0x01D88380, 0x015CCFD3,
         0x015B9640, 0x01D88368, 0x015B9680, 0x011C8DC0,
@@ -195,13 +166,24 @@ static const MedgeNetExeProfile g_profiles[] = {
     },
     {
         "EA App",
-        31606704,
-        {
-            0xC2, 0x2F, 0xD2, 0x37, 0x8D, 0x90, 0xCC, 0x13,
-            0x05, 0xA6, 0x5C, 0x60, 0x4B, 0xE1, 0x2D, 0x2A,
-            0x33, 0x8F, 0x6A, 0x0C, 0x69, 0x3E, 0x31, 0x35,
-            0xF7, 0x40, 0x2E, 0xB9, 0x17, 0xB0, 0x43, 0x7A
-        },
+        ".ooa",
+        0x01664300, 0x0165E076, 0x0165E6D0, 0x0165E6F0,
+        0x0165ED40, 0x015B9648, 0x01D88380, 0x015CCFD3,
+        0x015B9640, 0x01D88368, 0x015B9680, 0x011C8DC0,
+        0x0206E3F0, 0x01664380, 0x0206E4D0, 0x0206E4D4,
+        0x0165D120, 0x0206E414, 0x0165CE47, 0x015E97BD,
+        EXPECT_SET_SECURE, sizeof(EXPECT_SET_SECURE),
+        EXPECT_SECURE_FLAG, sizeof(EXPECT_SECURE_FLAG),
+        EXPECT_PUSH_HOST_GOG, sizeof(EXPECT_PUSH_HOST_GOG),
+        EXPECT_LOAD_PADDR, sizeof(EXPECT_LOAD_PADDR),
+        EXPECT_FESL_PACKET_DEFAULT, sizeof(EXPECT_FESL_PACKET_DEFAULT),
+        EXPECT_PROCESS_TICK, sizeof(EXPECT_PROCESS_TICK)
+        , EXPECT_PROTO_HTTP_GET, sizeof(EXPECT_PROTO_HTTP_GET),
+        EXPECT_PROTO_HTTP_REQUEST, sizeof(EXPECT_PROTO_HTTP_REQUEST)
+    },
+    {
+        "GOG",
+        NULL,
         0x01664300, 0x0165E076, 0x0165E6D0, 0x0165E6F0,
         0x0165ED40, 0x015B9648, 0x01D88380, 0x015CCFD3,
         0x015B9640, 0x01D88368, 0x015B9680, 0x011C8DC0,
@@ -218,13 +200,7 @@ static const MedgeNetExeProfile g_profiles[] = {
     },
     {
         "Retail",
-        36484440,
-        {
-            0xC6, 0x69, 0x2E, 0x71, 0x95, 0x6E, 0x2C, 0xE8,
-            0x6C, 0x93, 0xB1, 0x18, 0x16, 0xC9, 0x28, 0x0B,
-            0xA7, 0x2E, 0x77, 0x14, 0x03, 0xA9, 0x26, 0x1A,
-            0x6A, 0x51, 0x6F, 0x3A, 0xA1, 0xC7, 0xB5, 0x68
-        },
+        NULL,
         0x01665FE0, 0x0165FD56, 0x016603B0, 0x016603D0,
         0x01660A20, 0x015BB328, 0x01D8A440, 0x015CECB3,
         0x015BB320, 0x01D8A428, 0x015BB360, 0x011C9BD0,
@@ -241,13 +217,7 @@ static const MedgeNetExeProfile g_profiles[] = {
     },
     {
         "DLC Retail",
-        37291352,
-        {
-            0x4D, 0x5E, 0xCC, 0x40, 0x88, 0x7A, 0x9A, 0x32,
-            0x4F, 0xA8, 0x0C, 0x8F, 0xDC, 0x7A, 0x13, 0xE0,
-            0xE7, 0xAF, 0xB8, 0xDA, 0x09, 0x0C, 0x05, 0x60,
-            0xE3, 0x51, 0x7A, 0x21, 0xD1, 0x3C, 0x4B, 0xA9
-        },
+        NULL,
         0x0166A440, 0x016641B6, 0x01664810, 0x01664830,
         0x01664E80, 0x015BF788, 0x01D90AD0, 0x015D3113,
         0x015BF780, 0x01D90AB8, 0x015BF7C0, 0x011CC780,
@@ -316,19 +286,6 @@ static void log_dec_ulong(unsigned long v)
         c[1] = '\0';
         log_str(c);
     }
-}
-
-static void log_sha256(const unsigned char digest[32])
-{
-    char buf[65];
-    const char hex[] = "0123456789abcdef";
-    unsigned int i;
-    for (i = 0; i < 32; i++) {
-        buf[i * 2] = hex[(digest[i] >> 4) & 0x0F];
-        buf[i * 2 + 1] = hex[digest[i] & 0x0F];
-    }
-    buf[64] = '\0';
-    log_str(buf);
 }
 
 static void log_line(const char *status, const char *name, unsigned long addr)
@@ -407,341 +364,121 @@ static int patch_bytes(unsigned long addr, const unsigned char *data, unsigned i
     return 1;
 }
 
-typedef struct Sha256Ctx {
-    unsigned long state[8];
-    unsigned long bitcount_lo;
-    unsigned long bitcount_hi;
-    unsigned char buffer[64];
-} Sha256Ctx;
-
-#define SHA256_ROTR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
-#define SHA256_CH(x, y, z) (((x) & (y)) ^ (~(x) & (z)))
-#define SHA256_MAJ(x, y, z) (((x) & (y)) ^ ((x) & (z)) ^ ((y) & (z)))
-#define SHA256_EP0(x) (SHA256_ROTR((x), 2) ^ SHA256_ROTR((x), 13) ^ SHA256_ROTR((x), 22))
-#define SHA256_EP1(x) (SHA256_ROTR((x), 6) ^ SHA256_ROTR((x), 11) ^ SHA256_ROTR((x), 25))
-#define SHA256_SIG0(x) (SHA256_ROTR((x), 7) ^ SHA256_ROTR((x), 18) ^ ((x) >> 3))
-#define SHA256_SIG1(x) (SHA256_ROTR((x), 17) ^ SHA256_ROTR((x), 19) ^ ((x) >> 10))
-
-static const unsigned long SHA256_K[64] = {
-    0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5,
-    0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
-    0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3,
-    0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
-    0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC,
-    0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
-    0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7,
-    0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
-    0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13,
-    0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85,
-    0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3,
-    0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
-    0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5,
-    0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
-    0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208,
-    0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
-};
-
-static void sha256_transform(Sha256Ctx *ctx, const unsigned char *data)
+static IMAGE_NT_HEADERS *module_nt_headers(void)
 {
-    unsigned long a, b, c, d, e, f, g, h, t1, t2, m[64];
-    unsigned int i;
+    unsigned char *base = (unsigned char *)GetModuleHandleA(NULL);
+    IMAGE_DOS_HEADER *dos;
+    IMAGE_NT_HEADERS *nt;
 
-    for (i = 0; i < 16; i++) {
-        m[i] = ((unsigned long)data[i * 4] << 24) |
-               ((unsigned long)data[i * 4 + 1] << 16) |
-               ((unsigned long)data[i * 4 + 2] << 8) |
-               ((unsigned long)data[i * 4 + 3]);
-    }
-    for (i = 16; i < 64; i++)
-        m[i] = SHA256_SIG1(m[i - 2]) + m[i - 7] + SHA256_SIG0(m[i - 15]) + m[i - 16];
-
-    a = ctx->state[0]; b = ctx->state[1]; c = ctx->state[2]; d = ctx->state[3];
-    e = ctx->state[4]; f = ctx->state[5]; g = ctx->state[6]; h = ctx->state[7];
-
-    for (i = 0; i < 64; i++) {
-        t1 = h + SHA256_EP1(e) + SHA256_CH(e, f, g) + SHA256_K[i] + m[i];
-        t2 = SHA256_EP0(a) + SHA256_MAJ(a, b, c);
-        h = g; g = f; f = e; e = d + t1;
-        d = c; c = b; b = a; a = t1 + t2;
-    }
-
-    ctx->state[0] += a; ctx->state[1] += b; ctx->state[2] += c; ctx->state[3] += d;
-    ctx->state[4] += e; ctx->state[5] += f; ctx->state[6] += g; ctx->state[7] += h;
-}
-
-static void sha256_init(Sha256Ctx *ctx)
-{
-    ctx->bitcount_lo = 0;
-    ctx->bitcount_hi = 0;
-    ctx->state[0] = 0x6A09E667; ctx->state[1] = 0xBB67AE85;
-    ctx->state[2] = 0x3C6EF372; ctx->state[3] = 0xA54FF53A;
-    ctx->state[4] = 0x510E527F; ctx->state[5] = 0x9B05688C;
-    ctx->state[6] = 0x1F83D9AB; ctx->state[7] = 0x5BE0CD19;
-}
-
-static void sha256_update(Sha256Ctx *ctx, const unsigned char *data, unsigned int len)
-{
-    unsigned int i, index, part_len;
-    unsigned long old_lo;
-
-    index = (unsigned int)((ctx->bitcount_lo >> 3) & 0x3F);
-    old_lo = ctx->bitcount_lo;
-    ctx->bitcount_lo += ((unsigned long)len << 3);
-    if (ctx->bitcount_lo < old_lo)
-        ctx->bitcount_hi++;
-    ctx->bitcount_hi += ((unsigned long)len >> 29);
-
-    part_len = 64 - index;
-    if (len >= part_len) {
-        for (i = 0; i < part_len; i++)
-            ctx->buffer[index + i] = data[i];
-        sha256_transform(ctx, ctx->buffer);
-        for (i = part_len; i + 63 < len; i += 64)
-            sha256_transform(ctx, data + i);
-        index = 0;
-    } else {
-        i = 0;
-    }
-
-    while (i < len)
-        ctx->buffer[index++] = data[i++];
-}
-
-static void sha256_final(Sha256Ctx *ctx, unsigned char digest[32])
-{
-    static const unsigned char padding[64] = { 0x80 };
-    unsigned char bits[8];
-    unsigned int i, index, pad_len;
-    unsigned long hi = ctx->bitcount_hi;
-    unsigned long lo = ctx->bitcount_lo;
-
-    bits[0] = (unsigned char)(hi >> 24);
-    bits[1] = (unsigned char)(hi >> 16);
-    bits[2] = (unsigned char)(hi >> 8);
-    bits[3] = (unsigned char)hi;
-    bits[4] = (unsigned char)(lo >> 24);
-    bits[5] = (unsigned char)(lo >> 16);
-    bits[6] = (unsigned char)(lo >> 8);
-    bits[7] = (unsigned char)lo;
-
-    index = (unsigned int)((ctx->bitcount_lo >> 3) & 0x3F);
-    pad_len = (index < 56) ? (56 - index) : (120 - index);
-    sha256_update(ctx, padding, pad_len);
-    sha256_update(ctx, bits, 8);
-
-    for (i = 0; i < 8; i++) {
-        digest[i * 4] = (unsigned char)(ctx->state[i] >> 24);
-        digest[i * 4 + 1] = (unsigned char)(ctx->state[i] >> 16);
-        digest[i * 4 + 2] = (unsigned char)(ctx->state[i] >> 8);
-        digest[i * 4 + 3] = (unsigned char)ctx->state[i];
-    }
-}
-
-static int sha256_file(HANDLE file, unsigned char digest[32])
-{
-    Sha256Ctx ctx;
-    unsigned char buffer[1024];
-    DWORD read_count;
-
-    sha256_init(&ctx);
-    SetFilePointer(file, 0, NULL, FILE_BEGIN);
-    for (;;) {
-        if (!ReadFile(file, buffer, sizeof(buffer), &read_count, NULL))
-            return 0;
-        if (read_count == 0)
-            break;
-        sha256_update(&ctx, buffer, (unsigned int)read_count);
-    }
-    sha256_final(&ctx, digest);
-    return 1;
-}
-
-static int same_sha256(const unsigned char *a, const unsigned char *b)
-{
-    unsigned int i;
-    for (i = 0; i < 32; i++) {
-        if (a[i] != b[i])
-            return 0;
-    }
-    return 1;
-}
-
-/* ── File Pattern Scanning ─────────────────────────────────────────── */
-
-static int memmem_search(const unsigned char *buf, unsigned int buf_len,
-                         const unsigned char *pat, unsigned int pat_len)
-{
-    unsigned int i;
-    if (pat_len == 0 || buf_len < pat_len)
-        return -1;
-    for (i = 0; i <= (unsigned int)(buf_len - pat_len); i++) {
-        unsigned int j;
-        for (j = 0; j < pat_len; j++) {
-            if (buf[i + j] != pat[j])
-                break;
-        }
-        if (j == pat_len)
-            return (int)i;
-    }
-    return -1;
-}
-
-static const MedgeNetExeProfile *find_profile_by_pattern(const char *exe_path)
-{
-    unsigned char overlap[8];
-    unsigned int  overlap_size = 0;
-    unsigned char search_buf[1032];
-    HANDLE file;
-    DWORD read_count;
-    unsigned long file_size;
-    int found_gog = 0;
-    int found_retail = 0;
-    int found_dlc = 0;
-    unsigned int i;
-
-    file = CreateFileA(exe_path, GENERIC_READ,
-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                       NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE)
+    if (!base || IsBadReadPtr(base, sizeof(IMAGE_DOS_HEADER)))
         return NULL;
 
-    file_size = GetFileSize(file, NULL);
+    dos = (IMAGE_DOS_HEADER *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return NULL;
 
-    while (!(found_gog || found_retail || found_dlc)) {
-        unsigned int search_len = 0;
+    nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    if (IsBadReadPtr(nt, sizeof(IMAGE_NT_HEADERS)) ||
+        nt->Signature != IMAGE_NT_SIGNATURE)
+        return NULL;
 
-        for (i = 0; i < overlap_size; i++)
-            search_buf[search_len++] = overlap[i];
+    return nt;
+}
 
-        if (!ReadFile(file, search_buf + search_len, (DWORD)(sizeof(search_buf) - overlap_size),
-                      &read_count, NULL)) {
-            CloseHandle(file);
-            return NULL;
+static int module_has_section(const char *name)
+{
+    IMAGE_NT_HEADERS *nt = module_nt_headers();
+    IMAGE_SECTION_HEADER *section;
+    unsigned int count, i, j;
+
+    if (!nt)
+        return 0;
+
+    section = IMAGE_FIRST_SECTION(nt);
+    count = nt->FileHeader.NumberOfSections;
+    if (IsBadReadPtr(section, count * sizeof(IMAGE_SECTION_HEADER)))
+        return 0;
+
+    for (i = 0; i < count; i++, section++) {
+        for (j = 0; j < IMAGE_SIZEOF_SHORT_NAME && name[j]; j++) {
+            if (section->Name[j] != (BYTE)name[j])
+                break;
         }
-        if (read_count == 0)
-            break;
-
-        search_len += (unsigned int)read_count;
-
-        if (!found_gog &&
-            memmem_search(search_buf, search_len,
-                          EXPECT_PUSH_HOST_GOG, sizeof(EXPECT_PUSH_HOST_GOG)) >= 0)
-            found_gog = 1;
-        if (!found_retail &&
-            memmem_search(search_buf, search_len,
-                          EXPECT_PUSH_HOST_RETAIL, sizeof(EXPECT_PUSH_HOST_RETAIL)) >= 0)
-            found_retail = 1;
-        if (!found_dlc &&
-            memmem_search(search_buf, search_len,
-                          EXPECT_PUSH_HOST_DLC, sizeof(EXPECT_PUSH_HOST_DLC)) >= 0)
-            found_dlc = 1;
-
-        overlap_size = 0;
-        if (read_count >= 8) {
-            for (i = 0; i < 8; i++)
-                overlap[overlap_size++] = search_buf[search_len - 8 + i];
-        } else if (read_count > 0) {
-            for (i = 0; i < read_count; i++)
-                overlap[overlap_size++] = search_buf[search_len - (unsigned int)read_count + i];
-        }
+        if (!name[j] && (j == IMAGE_SIZEOF_SHORT_NAME || !section->Name[j]))
+            return 1;
     }
+    return 0;
+}
 
-    CloseHandle(file);
+static int verify_anchor(const char *name, unsigned long addr,
+                         const unsigned char *expect, unsigned int len, int log_mismatches)
+{
+    if (verify_bytes(addr, expect, len))
+        return 1;
+    if (log_mismatches) {
+        log_str("       ");
+        log_str(name);
+        log_str(" @ ");
+        log_hex(addr);
+        log_str("\r\n");
+    }
+    return 0;
+}
 
-    if (found_retail) {
-        return &g_profiles[3];
-    }
-    if (found_dlc) {
-        return &g_profiles[4];
-    }
-    if (found_gog) {
-        for (i = 0; i < 3; i++) {
-            if (g_profiles[i].exe_size == file_size)
-                return &g_profiles[i];
-        }
-        return &g_profiles[0];
-    }
+static int verify_profile_anchors(const MedgeNetExeProfile *profile, int log_mismatches)
+{
+    int ok = 1;
 
-    return NULL;
+    ok &= verify_anchor("ProtoHttpSetSecure", profile->proto_http_set_secure,
+                        profile->expect_set_secure, profile->expect_set_secure_len,
+                        log_mismatches);
+    ok &= verify_anchor("ProtoHttp secure flag", profile->proto_http_secure_flag,
+                        profile->expect_secure_flag, profile->expect_secure_flag_len,
+                        log_mismatches);
+    ok &= verify_anchor("FESL hostname push", profile->fesl_push_hostname,
+                        profile->expect_push_host, profile->expect_push_host_len,
+                        log_mismatches);
+    ok &= verify_anchor("FESL pAddr load", profile->fesl_load_paddr,
+                        profile->expect_load_paddr, profile->expect_load_paddr_len,
+                        log_mismatches);
+    ok &= verify_anchor("ProcessTick", profile->process_tick,
+                        profile->expect_process_tick, profile->expect_process_tick_len,
+                        log_mismatches);
+    ok &= verify_anchor("ProtoHttpGet", profile->proto_http_get,
+                        profile->expect_proto_http_get, profile->expect_proto_http_get_len,
+                        log_mismatches);
+    ok &= verify_anchor("ProtoHttpRequest", profile->proto_http_request,
+                        profile->expect_proto_http_request, profile->expect_proto_http_request_len,
+                        log_mismatches);
+    return ok;
 }
 
 static const MedgeNetExeProfile *find_exe_profile(void)
 {
-    char exe_path[MAX_PATH];
-    unsigned char digest[32];
-    HANDLE file;
-    DWORD size_high;
-    DWORD size_low;
+    const MedgeNetExeProfile *partial = NULL;
     unsigned int i;
-    unsigned int size_matches = 0;
-    const MedgeNetExeProfile *size_match = NULL;
-
-    if (!GetModuleFileNameA(NULL, exe_path, MAX_PATH))
-        return NULL;
-
-
-    file = CreateFileA(exe_path, GENERIC_READ,
-                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                       NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-    if (file == INVALID_HANDLE_VALUE) {
-        log_str("\r\nExecutable read: failed");
-        return NULL;
-    }
-
-    size_high = 0;
-    size_low = GetFileSize(file, &size_high);
-    if (size_high != 0 || !sha256_file(file, digest)) {
-        CloseHandle(file);
-        log_str("\r\nExecutable hash: failed");
-        return NULL;
-    }
-    CloseHandle(file);
-
 
     for (i = 0; i < sizeof(g_profiles) / sizeof(g_profiles[0]); i++) {
-        if (g_profiles[i].exe_size != size_low)
+        const MedgeNetExeProfile *profile = &g_profiles[i];
+        if (profile->drm_section && !module_has_section(profile->drm_section))
             continue;
-        size_match = &g_profiles[i];
-        size_matches++;
-        if (same_sha256(g_profiles[i].sha256, digest)) {
-            return &g_profiles[i];
-        }
+        if (verify_profile_anchors(profile, 0))
+            return profile;
+
+        /* The hostname push holds the address of this build's fesl.ea.com string,
+         * so it identifies the build even when other anchors differ. */
+        if (!partial && verify_bytes(profile->fesl_push_hostname, profile->expect_push_host,
+                                     profile->expect_push_host_len))
+            partial = profile;
     }
 
-    if (size_matches == 1) {
-        return size_match;
+    if (partial) {
+        log_str("\r\nProfile: ");
+        log_str(partial->name);
+        log_str(", but its code differs from the stock game at:\r\n");
+        verify_profile_anchors(partial, 1);
     }
-
-    /* SHA256 hash did not match - fall back to file pattern scanning */
-    return find_profile_by_pattern(exe_path);
-}
-
-static int verify_profile_anchors(const MedgeNetExeProfile *profile)
-{
-    if (!profile)
-        return 0;
-    if (!verify_bytes(profile->proto_http_set_secure, profile->expect_set_secure,
-                      profile->expect_set_secure_len))
-        return 0;
-    if (!verify_bytes(profile->proto_http_secure_flag, profile->expect_secure_flag,
-                      profile->expect_secure_flag_len))
-        return 0;
-    if (!verify_bytes(profile->fesl_push_hostname, profile->expect_push_host,
-                      profile->expect_push_host_len))
-        return 0;
-    if (!verify_bytes(profile->fesl_load_paddr, profile->expect_load_paddr,
-                      profile->expect_load_paddr_len))
-        return 0;
-    if (!verify_bytes(profile->process_tick, profile->expect_process_tick,
-                      profile->expect_process_tick_len))
-        return 0;
-    if (!verify_bytes(profile->proto_http_get, profile->expect_proto_http_get,
-                      profile->expect_proto_http_get_len))
-        return 0;
-    if (!verify_bytes(profile->proto_http_request, profile->expect_proto_http_request,
-                      profile->expect_proto_http_request_len))
-        return 0;
-    return 1;
+    return NULL;
 }
 
 static int write_jump_patch(unsigned long addr, void *target, unsigned int patch_len)
@@ -774,23 +511,8 @@ static unsigned int cstr_len(const char *s)
 
 static unsigned long module_image_size(void)
 {
-    unsigned char *base = (unsigned char *)GetModuleHandleA(NULL);
-    IMAGE_DOS_HEADER *dos;
-    IMAGE_NT_HEADERS *nt;
-
-    if (!base || IsBadReadPtr(base, sizeof(IMAGE_DOS_HEADER)))
-        return 0;
-
-    dos = (IMAGE_DOS_HEADER *)base;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
-        return 0;
-
-    nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
-    if (IsBadReadPtr(nt, sizeof(IMAGE_NT_HEADERS)) ||
-        nt->Signature != IMAGE_NT_SIGNATURE)
-        return 0;
-
-    return nt->OptionalHeader.SizeOfImage;
+    IMAGE_NT_HEADERS *nt = module_nt_headers();
+    return nt ? nt->OptionalHeader.SizeOfImage : 0;
 }
 
 static unsigned long find_module_pattern(const unsigned char *pattern, const char *mask)
@@ -1880,14 +1602,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
         if (!g_profile) {
             log_str("\r\n[FAIL] Unsupported Mirror's Edge executable. No patches applied.\r\n");
             log_close();
-            return TRUE;
-        }
-        if (!verify_profile_anchors(g_profile)) {
-            log_str("\r\n[FAIL] Profile verification failed for ");
-            log_str(g_profile->name);
-            log_str(". No patches applied.\r\n");
-            log_close();
-            return TRUE;
+            return FALSE;  /* The launcher shows a failed load as "Could not patch the game". */
         }
 
         g_orig_FeslConnUpdate_addr = g_profile->fesl_conn_update;
