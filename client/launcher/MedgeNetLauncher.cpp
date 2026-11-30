@@ -5,6 +5,8 @@
 #include <propidl.h>
 #include <gdiplus.h>
 
+#include "GameFiles.h"
+
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 #define IDI_MEDGENET_APP  101
@@ -698,8 +700,60 @@ static void wait_for_process_exit(HANDLE process, const char* status)
     }
 }
 
+struct GameFilesState {
+    DWORD pid;
+    BOOL found;
+    GameInstall install;
+    GameFilesResult result;
+    BOOL restartNeeded;
+};
+
+/* A game that started before the launcher may already have loaded the files this replaces. */
+static void update_game_files(HANDLE process, const FILETIME* watchStart, GameFilesState* state)
+{
+    wchar_t exePath[MAX_PATH];
+    DWORD size = MAX_PATH;
+    FILETIME created, exited, kernel, user;
+
+    state->found = QueryFullProcessImageNameW(process, 0, exePath, &size) &&
+                   find_game_install(exePath, &state->install);
+    state->result = state->found ? install_game_files(NULL, &state->install) : GAME_FILES_FAILED;
+    state->restartNeeded = state->result == GAME_FILES_INSTALLED &&
+                           GetProcessTimes(process, &created, &exited, &kernel, &user) &&
+                           CompareFileTime(&created, watchStart) < 0;
+}
+
+/* Returns running when MedgeNet's UI files are in place.
+ * Returns a status about the UI files instead when they need the player's attention. */
+static const char* in_game_status(const GameFilesState* state, const char* running)
+{
+    if (state->result == GAME_FILES_FAILED)
+        return "MedgeNet is running, but could not update its UI files.";
+    if (state->restartNeeded)
+        return "MedgeNet is running. Restart the game to load its UI files.";
+    return running;
+}
+
+/* Retries a failed install once the closed game has released its files. */
+static void after_game_exit(GameFilesState* state)
+{
+    if (!InterlockedCompareExchange(&g_waiting, 1, 1))
+        return;
+    if (state->found && state->result == GAME_FILES_FAILED)
+        state->result = install_game_files(NULL, &state->install);
+    set_status_async(state->result == GAME_FILES_FAILED ?
+                     "Could not update MedgeNet's UI files." :
+                     "Game is not running.");
+}
+
 static DWORD WINAPI injector_thread(LPVOID)
 {
+    GameFilesState gameFiles;
+    FILETIME watchStart;
+
+    ZeroMemory(&gameFiles, sizeof(gameFiles));
+    GetSystemTimeAsFileTime(&watchStart);
+
     if (!adjust_debug_privilege())
         set_status_async("Warning: administrator access is limited. Trying anyway...");
 
@@ -709,6 +763,8 @@ static DWORD WINAPI injector_thread(LPVOID)
         HANDLE process;
         InjectResult result;
         if (!pid) {
+            /* The next game can get the last game's pid, and its files still need checking. */
+            gameFiles.pid = 0;
             Sleep(500);
             continue;
         }
@@ -718,11 +774,17 @@ static DWORD WINAPI injector_thread(LPVOID)
             Sleep(1000);
             continue;
         }
+
+        /* This runs before process_ready, so the files are in place before the game's menus load them. */
+        if (pid != gameFiles.pid) {
+            gameFiles.pid = pid;
+            update_game_files(process, &watchStart, &gameFiles);
+        }
+
         if (has_module(pid, "MedgeNetClient.dll")) {
-            wait_for_process_exit(process, "MedgeNet is already running in-game.");
+            wait_for_process_exit(process, in_game_status(&gameFiles, "MedgeNet is already running in-game."));
             CloseHandle(process);
-            if (InterlockedCompareExchange(&g_waiting, 1, 1))
-                set_status_async("Game is not running.");
+            after_game_exit(&gameFiles);
             Sleep(500);
             continue;
         }
@@ -735,11 +797,10 @@ static DWORD WINAPI injector_thread(LPVOID)
         result = inject_dll(process);
         if (result != INJECT_FAILED) {
             wait_for_process_exit(process, result == INJECT_LOADED ?
-                                  "MedgeNet is running in-game." :
+                                  in_game_status(&gameFiles, "MedgeNet is running in-game.") :
                                   "Could not patch the game. See MedgeNetClient.log.");
             CloseHandle(process);
-            if (InterlockedCompareExchange(&g_waiting, 1, 1))
-                set_status_async("Game is not running.");
+            after_game_exit(&gameFiles);
             Sleep(500);
             continue;
         }

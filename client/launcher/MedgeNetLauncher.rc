@@ -4,6 +4,40 @@
 101 ICON "MedgeNetIcon.ico"
 2001 RCDATA "MedgeNetLogoHigh.png"
 
+/* The launcher installs each set into <game>\TdGame.
+ * Both sets list their files in the order of GAME_FILE_PATHS in GameFiles.cpp. */
+3000 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\CookedPC\\UI\\TdUI_FrontEnd_Online.upk"
+3001 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\CHS\\TdGameUI.chs"
+3002 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\CHT\\TdGameUI.cht"
+3003 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\CZE\\TdGameUI.cze"
+3004 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\DEU\\TdGameUI.deu"
+3005 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\ESN\\TdGameUI.esn"
+3006 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\FRA\\TdGameUI.fra"
+3007 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\HUN\\TdGameUI.hun"
+3008 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\INT\\TdGameUI.int"
+3009 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\ITA\\TdGameUI.ita"
+3010 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\JPN\\TdGameUI.JPN"
+3011 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\KOR\\TdGameUI.kor"
+3012 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\POL\\TdGameUI.pol"
+3013 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\POR\\TdGameUI.por"
+3014 RCDATA "gamefiles\\1.0.0.0-1.0.1.0\\Localization\\RUS\\TdGameUI.rus"
+
+3100 RCDATA "gamefiles\\1.1.0.0\\CookedPC\\UI\\TdUI_FrontEnd_Online.upk"
+3101 RCDATA "gamefiles\\1.1.0.0\\Localization\\CHS\\TdGameUI.chs"
+3102 RCDATA "gamefiles\\1.1.0.0\\Localization\\CHT\\TdGameUI.cht"
+3103 RCDATA "gamefiles\\1.1.0.0\\Localization\\CZE\\TdGameUI.cze"
+3104 RCDATA "gamefiles\\1.1.0.0\\Localization\\DEU\\TdGameUI.deu"
+3105 RCDATA "gamefiles\\1.1.0.0\\Localization\\ESN\\TdGameUI.esn"
+3106 RCDATA "gamefiles\\1.1.0.0\\Localization\\FRA\\TdGameUI.fra"
+3107 RCDATA "gamefiles\\1.1.0.0\\Localization\\HUN\\TdGameUI.hun"
+3108 RCDATA "gamefiles\\1.1.0.0\\Localization\\INT\\TdGameUI.int"
+3109 RCDATA "gamefiles\\1.1.0.0\\Localization\\ITA\\TdGameUI.ita"
+3110 RCDATA "gamefiles\\1.1.0.0\\Localization\\JPN\\TdGameUI.JPN"
+3111 RCDATA "gamefiles\\1.1.0.0\\Localization\\KOR\\TdGameUI.kor"
+3112 RCDATA "gamefiles\\1.1.0.0\\Localization\\POL\\TdGameUI.pol"
+3113 RCDATA "gamefiles\\1.1.0.0\\Localization\\POR\\TdGameUI.por"
+3114 RCDATA "gamefiles\\1.1.0.0\\Localization\\RUS\\TdGameUI.rus"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION MEDGENET_VERSION_VALUE
  PRODUCTVERSION MEDGENET_VERSION_VALUE

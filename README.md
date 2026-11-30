@@ -36,14 +36,13 @@ in this repo are pre-configured to connect to the "main" MedgeNet server
 (associated with the [Medge Discord community](https://discord.gg/3tbaHJg)) which includes
 [speedrun.com](https://www.speedrun.com/me) level runs in the in-game leaderboards.
     - Alternatively, start the MedgeNet server if running your own instance.
-4. Launch Mirror's Edge.
-5. Leave the launcher open while playing so it can patch the game process.
+3. Launch Mirror's Edge.
+4. Leave the launcher open while playing so it can patch the game process.
 
 The client log is written beside `MedgeNetClient.dll`.
 
-**Optional but recommended:** The [release builds](https://github.com/softsoundd/MedgeNet/releases) also include the `MedgeNet Game UI Files` folder.
-This contains modified localisation files that remove "EA" wording and unnecessary fields in the account creation scene.
-Copy the contents of this folder across to `<path-to-game>\TdGame` (overwrite the files).
+When the launcher detects the game, it also installs MedgeNet's game UI files into `<path-to-game>\TdGame`.
+They remove "EA" wording and unnecessary fields from the online menus, such as the account creation scene.
 
 If you use [Mirror's Edge Tweaks](https://github.com/softsoundd/MirrorsEdgeTweaks), keep its "Skip Online Check" setting disabled, 
 otherwise it skips every online login so the game never connects to MedgeNet.
@@ -70,6 +69,7 @@ client/
   MedgeNetClient.sln      Visual Studio solution
   MedgeNetClient.ini      Default client/server settings
   dll/                    Injected patch DLL source
+  gamefiles/              Game UI files that the launcher embeds and installs
   launcher/               Win32 launcher source
 
 server/

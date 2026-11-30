@@ -1,0 +1,2 @@
+# The launcher embeds these files byte for byte, so Git must not convert their line endings.
+client/gamefiles/** -text
