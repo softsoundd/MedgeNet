@@ -49,6 +49,15 @@ jobs:
       - name: Build client (Release, warnings as errors)
         run: msbuild client\MedgeNetClient.sln /p:Configuration=Release /p:Platform=Win32 /p:TreatWarningAsError=true /m /nologo
 
+      - name: Configure client for the main server
+        shell: pwsh
+        run: |
+          Set-Content client/dist/MedgeNetClient.ini -Encoding ascii -Value @(
+            "[Server]"
+            "Host=66.226.144.140"
+            "HTTPPort=80"
+          )
+
       - name: Package zip
         shell: pwsh
         run: |
