@@ -148,6 +148,7 @@ func (s *Session) run(ctx context.Context) {
 
 var txnHandlers = map[string]handler{
 	"Hello":                   handleHello,
+	"Goodbye":                 handleGoodbye,
 	"NuLogin":                 handleNuLogin,
 	"Login":                   handleNuLogin,
 	"NuAddAccount":            handleNuAddAccount,
@@ -203,6 +204,13 @@ func handleHello(s *Session, pkt Packet) ([]byte, error) {
 		"theaterIp", "127.0.0.1",
 		"theaterPort", "0",
 	)), nil
+}
+
+// Sends no reply, since the client closes the connection right after sending this.
+func handleGoodbye(s *Session, pkt Packet) ([]byte, error) {
+	p := ParamsMap(pkt.Params)
+	s.log(fmt.Sprintf("Goodbye: reason=%s message=%q", p["reason"], p["message"]))
+	return nil, nil
 }
 
 func handleNuLogin(s *Session, pkt Packet) ([]byte, error) {

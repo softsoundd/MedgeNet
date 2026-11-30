@@ -90,6 +90,14 @@ func TestNuEntitleUserAcceptsAnyCode(t *testing.T) {
 	}
 }
 
+func TestGoodbyeGetsNoReply(t *testing.T) {
+	s := testSession(t)
+	data, err := s.dispatch(Packet{Type: "fsys", ID: 1, Params: kvs("TXN", "Goodbye", "reason", "GOODBYE_CLIENT_NORMAL")})
+	if err != nil || len(data) != 0 {
+		t.Errorf("dispatch() = %d bytes, err %v, want no reply", len(data), err)
+	}
+}
+
 func testSession(t *testing.T) *Session {
 	t.Helper()
 	log, err := mlog.New(filepath.Join(t.TempDir(), "fesl.log"))
