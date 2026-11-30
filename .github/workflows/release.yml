@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # A re-run or a moved tag would otherwise overwrite a release that is already published.
+      - name: Stop if the tag already has a release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $output = gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0) {
+            throw "A release for $env:GITHUB_REF_NAME already exists. Delete it, or push a new tag."
+          }
+          if ($output -notmatch 'release not found') {
+            throw "Could not check for an existing release: $output"
+          }
+
+      # A prerelease tag such as 1.2.0-rc1 publishes the version it leads up to.
+      - name: Stop if the tag does not match the client version
+        shell: pwsh
+        run: |
+          $match = Select-String -Path client/MedgeNetVersion.h -Pattern 'MEDGENET_VERSION_STRING\s+"([^"]+)"'
+          $version = $match.Matches[0].Groups[1].Value
+          $tagVersion = $env:GITHUB_REF_NAME -replace '-.*$', ''
+          if ($tagVersion -ne $version) {
+            throw "Tag $env:GITHUB_REF_NAME does not match version $version in client/MedgeNetVersion.h."
+          }
+
+      - name: Add MSBuild to PATH
+        uses: microsoft/setup-msbuild@v3
+
+      - name: Build client (Release, warnings as errors)
+        run: msbuild client\MedgeNetClient.sln /p:Configuration=Release /p:Platform=Win32 /p:TreatWarningAsError=true /m /nologo
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $expected = "MedgeNetLauncher.exe", "MedgeNetClient.dll", "MedgeNetClient.ini"
+          $actual = (Get-ChildItem client/dist -File).Name
+          $extra = $actual | Where-Object { $_ -notin $expected }
+          if ($extra) {
+            throw "The release zip would include unexpected files: $($extra -join ', ')"
+          }
+          $missing = $expected | Where-Object { $_ -notin $actual }
+          if ($missing) {
+            throw "The build left out: $($missing -join ', ')"
+          }
+          $files = $expected | ForEach-Object { "client/dist/$_" }
+          $zip = "MedgeNet-$env:GITHUB_REF_NAME.zip"
+          Compress-Archive -Path $files -DestinationPath $zip
+          "zip=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          "SHA-256 of ${zip}: $hash" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - name: Create GitHub release with asset
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ env.zip }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
