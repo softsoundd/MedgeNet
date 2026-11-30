@@ -22,6 +22,7 @@ BEGIN
             VALUE "FileDescription", "MedgeNet Client DLL"
             VALUE "FileVersion", MEDGENET_VERSION_STRING
             VALUE "InternalName", "MedgeNetClient.dll"
+            VALUE "LegalCopyright", "Copyright (c) 2026 softsoundd"
             VALUE "OriginalFilename", "MedgeNetClient.dll"
             VALUE "ProductName", "MedgeNet"
             VALUE "ProductVersion", MEDGENET_VERSION_STRING

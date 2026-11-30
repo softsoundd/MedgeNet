@@ -224,10 +224,8 @@ static BOOL text_contains_i(const char* text, const char* needle)
 
 static COLORREF status_accent_color(const char* text)
 {
-    if (text_contains_i(text, "failed") || text_contains_i(text, "could not") || text_contains_i(text, "needs administrator"))
+    if (text_contains_i(text, "failed") || text_contains_i(text, "could not") || text_contains_i(text, "same Windows account"))
         return RGB(196, 43, 28);
-    if (text_contains_i(text, "warning"))
-        return RGB(202, 138, 4);
     if (text_contains_i(text, "not running") || text_contains_i(text, "stopped"))
         return RGB(128, 128, 128);
     if (text_contains_i(text, "running") || text_contains_i(text, "ready") || text_contains_i(text, "saved"))
@@ -586,28 +584,6 @@ static void save_config(HWND hwnd)
                     "Saved custom server configuration.");
 }
 
-static BOOL adjust_debug_privilege(void)
-{
-    HANDLE token;
-    TOKEN_PRIVILEGES tp;
-    LUID luid;
-    BOOL adjusted;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token))
-        return FALSE;
-    if (!LookupPrivilegeValueA(NULL, SE_DEBUG_NAME, &luid)) {
-        CloseHandle(token);
-        return FALSE;
-    }
-    ZeroMemory(&tp, sizeof(tp));
-    tp.PrivilegeCount = 1;
-    tp.Privileges[0].Luid = luid;
-    tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-    adjusted = AdjustTokenPrivileges(token, FALSE, &tp, sizeof(tp), NULL, NULL) &&
-               GetLastError() != ERROR_NOT_ALL_ASSIGNED;
-    CloseHandle(token);
-    return adjusted;
-}
-
 static DWORD find_process(const char* name)
 {
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -651,6 +627,10 @@ static BOOL process_ready(DWORD pid)
 {
     return has_module(pid, "openal32.dll") || has_module(pid, "d3d9.dll");
 }
+
+/* CreateRemoteThread needs every right here except SYNCHRONIZE, which lets the launcher wait for the game to exit. */
+#define GAME_PROCESS_ACCESS (PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION | PROCESS_VM_OPERATION | \
+                             PROCESS_VM_WRITE | PROCESS_VM_READ | SYNCHRONIZE)
 
 enum InjectResult {
     INJECT_FAILED,
@@ -754,9 +734,6 @@ static DWORD WINAPI injector_thread(LPVOID)
     ZeroMemory(&gameFiles, sizeof(gameFiles));
     GetSystemTimeAsFileTime(&watchStart);
 
-    if (!adjust_debug_privilege())
-        set_status_async("Warning: administrator access is limited. Trying anyway...");
-
     set_status_async("Game is not running.");
     while (InterlockedCompareExchange(&g_waiting, 1, 1)) {
         DWORD pid = find_process("MirrorsEdge.exe");
@@ -768,9 +745,11 @@ static DWORD WINAPI injector_thread(LPVOID)
             Sleep(500);
             continue;
         }
-        process = OpenProcess(PROCESS_ALL_ACCESS, FALSE, pid);
+        process = OpenProcess(GAME_PROCESS_ACCESS, FALSE, pid);
         if (!process) {
-            set_status_async("Game detected, but MedgeNet needs administrator access.");
+            /* The manifest elevates the launcher, so access is denied only for a game under another Windows account. */
+            if (GetLastError() == ERROR_ACCESS_DENIED)
+                set_status_async("Game and MedgeNet must use the same Windows account.");
             Sleep(1000);
             continue;
         }

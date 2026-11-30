@@ -59,6 +59,7 @@ BEGIN
             VALUE "FileDescription", "MedgeNet Launcher"
             VALUE "FileVersion", MEDGENET_VERSION_STRING
             VALUE "InternalName", "MedgeNetLauncher.exe"
+            VALUE "LegalCopyright", "Copyright (c) 2026 softsoundd"
             VALUE "OriginalFilename", "MedgeNetLauncher.exe"
             VALUE "ProductName", "MedgeNet"
             VALUE "ProductVersion", MEDGENET_VERSION_STRING
