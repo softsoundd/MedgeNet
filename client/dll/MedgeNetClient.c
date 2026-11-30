@@ -823,6 +823,8 @@ static int __fastcall detour_ProcessEvent(UEObject *object, void *edx,
     return call_original_process_event(object, function, params, result);
 }
 
+/* Each pattern must also match the Retail and DLC executables,
+ * whose code differs from GOG and Steam in places. */
 static int install_restartlevel_race_fix(void)
 {
     unsigned long gnames_site;
@@ -839,13 +841,13 @@ static int install_restartlevel_race_fix(void)
     g_ue_names = *(UEArray **)(gnames_site + 2);
 
     gobjects_site = find_module_pattern(
-        (const unsigned char *)"\x8B\x15\x00\x00\x00\x00\x8B\x0C\xB2\x8D\x44\x24\x30",
-        "xx????xxxxxxx");
+        (const unsigned char *)"\xA1\x00\x00\x00\x00\x8B\x04\x88\x3B\xC7\x74\x0F",
+        "x????xxxxxxx");
     if (!gobjects_site) {
         log_line("[SKIP] ", "RestartLevel race fix GObjects pattern", 0);
         return 0;
     }
-    g_ue_objects = *(UEArray **)(gobjects_site + 2);
+    g_ue_objects = *(UEArray **)(gobjects_site + 1);
 
     if (!ue_array_valid(g_ue_names) || !ue_array_valid(g_ue_objects)) {
         log_line("[SKIP] ", "RestartLevel race fix reflection globals", 0);
