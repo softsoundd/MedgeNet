@@ -50,7 +50,7 @@ jobs:
       - name: Package zip
         shell: pwsh
         run: |
-          $expected = "MedgeNetLauncher.exe", "MedgeNetClient.dll", "MedgeNetClient.ini"
+          $expected = "MedgeNet Launcher.exe", "MedgeNetClient.dll", "MedgeNetClient.ini"
           $actual = (Get-ChildItem client/dist -File).Name
           $extra = $actual | Where-Object { $_ -notin $expected }
           if ($extra) {

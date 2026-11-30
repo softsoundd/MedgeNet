@@ -30,7 +30,7 @@ Support for custom maps or additional behaviour is currently out of scope.
 
 ## Using MedgeNet
 
-1. Start `MedgeNetLauncher.exe` as Administrator.
+1. Start `MedgeNet Launcher.exe` as Administrator.
 2. Select a local or custom server in the launcher. The [release builds](https://github.com/softsoundd/MedgeNet/releases)
 in this repo are pre-configured to connect to the "main" MedgeNet server
 (associated with the [Medge Discord community](https://discord.gg/3tbaHJg)) which includes
@@ -131,7 +131,7 @@ client\MedgeNetClient.sln
 Build `Release | Win32`. The build creates `client\dist` with:
 
 ```text
-MedgeNetLauncher.exe
+MedgeNet Launcher.exe
 MedgeNetClient.dll
 MedgeNetClient.ini
 ```
