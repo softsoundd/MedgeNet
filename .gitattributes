@@ -1,2 +1,5 @@
 # The launcher embeds these files byte for byte, so Git must not convert their line endings.
 client/gamefiles/** -text
+
+# Stop this game data counting towards the repository's language stats.
+client/gamefiles/** linguist-vendored=true
