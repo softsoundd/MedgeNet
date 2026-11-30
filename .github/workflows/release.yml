@@ -29,6 +29,8 @@ jobs:
           if ($output -notmatch 'release not found') {
             throw "Could not check for an existing release: $output"
           }
+          # gh exits non-zero when the release is absent, so clear the step's exit code.
+          exit 0
 
       # A prerelease tag such as 1.2.0-rc1 publishes the version it leads up to.
       - name: Stop if the tag does not match the client version
