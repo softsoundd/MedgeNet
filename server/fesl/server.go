@@ -20,6 +20,13 @@ import (
 const noTime = 3599.99
 const maxPasswordBytes = 256
 
+// The DLC version (1.1.0.0) opens an unlock code scene unless an entitlement matches these filters.
+const (
+	dlcEntitlementTag       = "MirrorsEdge_TimeTrialDLC1"
+	dlcEntitlementProductID = "DR:110843700"
+	dlcEntitlementStatus    = "ACTIVE"
+)
+
 type Server struct {
 	cfg   config.Config
 	log   *mlog.Logger
@@ -150,6 +157,7 @@ var txnHandlers = map[string]handler{
 	"NuSuggestPersonas":       handleNuSuggestPersonas,
 	"NuGetEntitlements":       handleNuGetEntitlements,
 	"NuGetEntitlementCount":   handleNuGetEntitlementCount,
+	"NuEntitleUser":           handleNuEntitleUser,
 	"GameSpyPreAuth":          handleGameSpyPreAuth,
 	"GetCountryList":          handleGetCountryList,
 	"NuGetTos":                handleNuGetTos,
@@ -377,11 +385,42 @@ func handleNuSuggestPersonas(s *Session, pkt Packet) ([]byte, error) {
 }
 
 func handleNuGetEntitlements(s *Session, pkt Packet) ([]byte, error) {
-	return Encode("acct", pkt.ID, kvs("TXN", "NuGetEntitlements", "entitlements.[]", "0")), nil
+	if !s.ownsQueriedDLC(ParamsMap(pkt.Params)) {
+		return Encode("acct", pkt.ID, kvs("TXN", "NuGetEntitlements", "entitlements.[]", "0")), nil
+	}
+	return Encode("acct", pkt.ID, kvs(
+		"TXN", "NuGetEntitlements",
+		"entitlements.[]", "1",
+		"entitlements.0.entitlementId", itoa64(s.accountID),
+		"entitlements.0.entitlementTag", dlcEntitlementTag,
+		"entitlements.0.productId", dlcEntitlementProductID,
+		"entitlements.0.status", dlcEntitlementStatus,
+		"entitlements.0.userId", itoa64(s.accountID),
+	)), nil
 }
 
 func handleNuGetEntitlementCount(s *Session, pkt Packet) ([]byte, error) {
-	return Encode("acct", pkt.ID, kvs("TXN", "NuGetEntitlementCount", "entitlementCount", "0")), nil
+	p := ParamsMap(pkt.Params)
+	count := "0"
+	if s.ownsQueriedDLC(p) {
+		count = "1"
+	}
+	s.log(fmt.Sprintf("NuGetEntitlementCount: accountId=%d entitlementTag=%q productId=%q status=%q count=%s", s.accountID, p["entitlementTag"], p["productId"], p["status"], count))
+	return Encode("acct", pkt.ID, kvs("TXN", "NuGetEntitlementCount", "entitlementCount", count)), nil
+}
+
+// The DLC version's unlock code scene accepts the code when this reply has no errorCode.
+func handleNuEntitleUser(s *Session, pkt Packet) ([]byte, error) {
+	s.log(fmt.Sprintf("NuEntitleUser accepted: accountId=%d productId=%q", s.accountID, ParamsMap(pkt.Params)["productId"]))
+	return Encode("acct", pkt.ID, kvs("TXN", "NuEntitleUser")), nil
+}
+
+func (s *Session) ownsQueriedDLC(p map[string]string) bool {
+	tag, productID, status := p["entitlementTag"], p["productId"], p["status"]
+	return s.accountID != 0 && (tag != "" || productID != "") &&
+		(tag == "" || tag == dlcEntitlementTag) &&
+		(productID == "" || productID == dlcEntitlementProductID) &&
+		(status == "" || status == dlcEntitlementStatus)
 }
 
 func handleGameSpyPreAuth(s *Session, pkt Packet) ([]byte, error) {
