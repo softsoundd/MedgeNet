@@ -877,6 +877,47 @@ static int install_restartlevel_race_fix(void)
     return 1;
 }
 
+/* ── Account Creation Login Fix ────────────────────────────────────── */
+
+/* Unless this flag is set, FESL's login state sends the save file's remembered login
+ * instead of the credentials it was given, then logs into the remembered persona.
+ * The game only sets it when the player chooses to log in after a failed automatic login,
+ * and clears it when the connection closes. */
+#define FESL_INTERACTIVE_LOGIN_OFFSET 0x12A
+
+static unsigned char g_create_account_login_trampoline[16];
+static unsigned long g_create_account_login_trampoline_addr;
+
+__declspec(naked) static void detour_CreateAccountLogin(void)
+{
+    __asm {
+        mov  byte ptr [ecx + FESL_INTERACTIVE_LOGIN_OFFSET], 1
+        jmp  dword ptr [g_create_account_login_trampoline_addr]
+    }
+}
+
+/* Hooks the end of NuAddAccount's success handler, which enters the login state
+ * with the new credentials. ecx holds the FESL connection at the hooked instruction. */
+static void install_create_account_login_fix(void)
+{
+    unsigned long site;
+
+    site = find_module_pattern(
+        (const unsigned char *)"\xC6\x84\x24\xB4\x00\x00\x00\x00\x88\x9C\x24\xB4\x04\x00\x00"
+                               "\x8B\x11\x8B\x52\x04\x50\x6A\x07\xFF\xD2",
+        "xxxxxxxxxxxxxxxxxxxxxxxxx");
+    if (!site) {
+        log_line("[SKIP] ", "Account creation login fix pattern", 0);
+        return;
+    }
+    site += 15;  /* mov edx, [ecx] */
+
+    g_create_account_login_trampoline_addr = (unsigned long)&g_create_account_login_trampoline[0];
+    if (!install_trampoline_raw(site, 5, g_create_account_login_trampoline,
+                                detour_CreateAccountLogin))
+        log_line("[FAIL] ", "Hook account creation login", site);
+}
+
 /* ── Config ────────────────────────────────────────────────────────── */
 
 static void read_config(void)
@@ -1399,6 +1440,7 @@ static void apply_patches(void)
     }
 
     install_restartlevel_race_fix();
+    install_create_account_login_fix();
 
     /* Route FeslConnection::Tick through detour_FeslConnUpdate,
      * which keeps ProcessTick running while the main tick is paused. */

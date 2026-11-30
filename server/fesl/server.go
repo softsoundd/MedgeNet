@@ -265,33 +265,65 @@ func (s *Session) loginResponse(pkt Packet, account *storage.Account, encryptedL
 	return Encode("acct", pkt.ID, resp), nil
 }
 
+// For errorCode 21, the game shows FieldError_<fieldError> from TdGameUI.int
+// for the first errorContainer entry, naming the field with its FieldName_<fieldName> label.
+const (
+	fieldErrorInvalidCharacters = "0"
+	fieldErrorTooLong           = "3"
+	fieldErrorMissing           = "5"
+	fieldErrorAlreadyExists     = "12"
+)
+
+// TdGameUI.int has no FieldName_nuid label, so account name errors name the email field instead.
+const accountNameField = "email"
+
 func handleNuAddAccount(s *Session, pkt Packet) ([]byte, error) {
 	p := ParamsMap(pkt.Params)
 	nuid := p["nuid"]
 	s.log(fmt.Sprintf("NuAddAccount: nuid=%q len=%d hex=%s", nuid, len(nuid), hex.EncodeToString([]byte(nuid))))
 	if reason := validateAccountNUID(nuid, s.server.cfg.MaxIdentifierLength); reason != "" {
 		s.log(fmt.Sprintf("NuAddAccount rejected: field=nuid reason=%s len=%d hex=%s", reason, len(nuid), hex.EncodeToString([]byte(nuid))))
-		return Encode("acct", pkt.ID, kvs("TXN", "NuAddAccount", "errorCode", "122")), nil
+		return accountFieldError(pkt, accountNameField, fieldErrorFor(reason)), nil
 	}
 	if reason := validateAccountPassword(p["password"]); reason != "" {
 		s.log(fmt.Sprintf("NuAddAccount rejected: field=password reason=%s len=%d", reason, len(p["password"])))
-		return Encode("acct", pkt.ID, kvs("TXN", "NuAddAccount", "errorCode", "122")), nil
+		return accountFieldError(pkt, "password", fieldErrorFor(reason)), nil
 	}
 
 	account, err := s.server.store.CreateAccount(nuid, p["password"])
 	if err != nil {
 		if errors.Is(err, storage.ErrAccountExists) {
 			s.log(fmt.Sprintf("NuAddAccount rejected: account already exists for nuid=%q len=%d hex=%s", nuid, len(nuid), hex.EncodeToString([]byte(nuid))))
-			return Encode("acct", pkt.ID, kvs("TXN", "NuAddAccount", "errorCode", "122")), nil
+			return accountFieldError(pkt, accountNameField, fieldErrorAlreadyExists), nil
 		}
 		return nil, err
 	}
 	if account == nil {
 		s.log(fmt.Sprintf("NuAddAccount rejected: account already exists for nuid=%q len=%d hex=%s", nuid, len(nuid), hex.EncodeToString([]byte(nuid))))
-		return Encode("acct", pkt.ID, kvs("TXN", "NuAddAccount", "errorCode", "122")), nil
+		return accountFieldError(pkt, accountNameField, fieldErrorAlreadyExists), nil
 	}
 	s.log(fmt.Sprintf("NuAddAccount created: accountId=%d nuid=%q", account.ID, account.NUID))
 	return Encode("acct", pkt.ID, kvs("TXN", "NuAddAccount")), nil
+}
+
+func accountFieldError(pkt Packet, field, fieldError string) []byte {
+	return Encode("acct", pkt.ID, kvs(
+		"TXN", "NuAddAccount",
+		"errorCode", "21",
+		"errorContainer.[]", "1",
+		"errorContainer.0.fieldName", field,
+		"errorContainer.0.fieldError", fieldError,
+	))
+}
+
+func fieldErrorFor(reason string) string {
+	switch reason {
+	case "empty":
+		return fieldErrorMissing
+	case "too long":
+		return fieldErrorTooLong
+	}
+	return fieldErrorInvalidCharacters
 }
 
 func handleNuGetPersonas(s *Session, pkt Packet) ([]byte, error) {
@@ -338,18 +370,25 @@ func handleNuLoginPersona(s *Session, pkt Packet) ([]byte, error) {
 	)), nil
 }
 
+// The game shows Error_<code>_Persona from TdGameUI.int for these codes,
+// and ignores errorContainer for nickname errors.
+const (
+	personaErrorInvalidName = "21"
+	personaErrorNameTaken   = "160"
+)
+
 func handleNuAddPersona(s *Session, pkt Packet) ([]byte, error) {
 	if s.accountID != 0 {
 		name := ParamsMap(pkt.Params)["name"]
 		if reason := validatePersonaName(name, s.server.cfg.MaxIdentifierLength); reason != "" {
 			s.log(fmt.Sprintf("NuAddPersona rejected: field=name reason=%s len=%d hex=%s", reason, len(name), hex.EncodeToString([]byte(name))))
-			return Encode("acct", pkt.ID, kvs("TXN", "NuAddPersona", "errorCode", "122")), nil
+			return Encode("acct", pkt.ID, kvs("TXN", "NuAddPersona", "errorCode", personaErrorInvalidName)), nil
 		}
 		_, err := s.server.store.GetOrCreatePersona(s.accountID, name)
 		if err != nil {
 			if errors.Is(err, storage.ErrPersonaNameTaken) {
 				s.log(fmt.Sprintf("NuAddPersona rejected: persona %q belongs to another account", name))
-				return Encode("acct", pkt.ID, kvs("TXN", "NuAddPersona", "errorCode", "122")), nil
+				return Encode("acct", pkt.ID, kvs("TXN", "NuAddPersona", "errorCode", personaErrorNameTaken)), nil
 			}
 			return nil, err
 		}

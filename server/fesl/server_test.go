@@ -2,9 +2,11 @@ package fesl
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"medgenet-prototype/mlog"
+	"medgenet-prototype/storage"
 )
 
 func TestListCountClampsClientCounts(t *testing.T) {
@@ -90,6 +92,60 @@ func TestNuEntitleUserAcceptsAnyCode(t *testing.T) {
 	}
 }
 
+func TestNuAddAccountReportsFieldErrors(t *testing.T) {
+	s := testStoreSession(t)
+	if got := reply(t, s, "TXN", "NuAddAccount", "nuid", "taken", "password", "secret"); got["errorCode"] != "" {
+		t.Fatalf("first NuAddAccount: errorCode=%q, want none", got["errorCode"])
+	}
+
+	cases := []struct {
+		name, nuid, password, field, fieldError string
+	}{
+		{"name taken", "taken", "secret", "email", "12"},
+		{"name missing", "", "secret", "email", "5"},
+		{"name too long", strings.Repeat("a", s.server.cfg.MaxIdentifierLength+1), "secret", "email", "3"},
+		{"name invalid", "a=b", "secret", "email", "0"},
+		{"password missing", "fresh", "", "password", "5"},
+		{"password invalid", "fresh", "a\nb", "password", "0"},
+	}
+	for _, tc := range cases {
+		got := reply(t, s, "TXN", "NuAddAccount", "nuid", tc.nuid, "password", tc.password)
+		if got["errorCode"] != "21" || got["errorContainer.0.fieldName"] != tc.field || got["errorContainer.0.fieldError"] != tc.fieldError {
+			t.Errorf("%s: reply = %v, want errorCode 21 with fieldName %q and fieldError %q", tc.name, got, tc.field, tc.fieldError)
+		}
+	}
+}
+
+func TestNuAddPersonaReportsNameErrors(t *testing.T) {
+	s := testStoreSession(t)
+	owner, err := s.server.store.CreateAccount("owner", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.server.store.GetOrCreatePersona(owner.ID, "Taken"); err != nil {
+		t.Fatal(err)
+	}
+	player, err := s.server.store.CreateAccount("player", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.accountID = player.ID
+
+	cases := []struct {
+		name, persona, want string
+	}{
+		{"name taken", "Taken", "160"},
+		{"name missing", "", "21"},
+		{"name invalid", "bad/name", "21"},
+		{"name free", "Fresh", ""},
+	}
+	for _, tc := range cases {
+		if got := reply(t, s, "TXN", "NuAddPersona", "name", tc.persona); got["errorCode"] != tc.want {
+			t.Errorf("%s: errorCode=%q, want %q", tc.name, got["errorCode"], tc.want)
+		}
+	}
+}
+
 func TestGoodbyeGetsNoReply(t *testing.T) {
 	s := testSession(t)
 	data, err := s.dispatch(Packet{Type: "fsys", ID: 1, Params: kvs("TXN", "Goodbye", "reason", "GOODBYE_CLIENT_NORMAL")})
@@ -106,6 +162,19 @@ func testSession(t *testing.T) *Session {
 	}
 	t.Cleanup(func() { _ = log.Close() })
 	return &Session{addr: "test", server: &Server{log: log}}
+}
+
+func testStoreSession(t *testing.T) *Session {
+	t.Helper()
+	s := testSession(t)
+	s.server.cfg.MaxIdentifierLength = 64
+	store, err := storage.Open(filepath.Join(t.TempDir(), "me_server.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	s.server.store = store
+	return s
 }
 
 func reply(t *testing.T, s *Session, params ...string) map[string]string {
