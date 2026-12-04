@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"medgenet-prototype/mlog"
+	"medgenet-prototype/personatoken"
 	"medgenet-prototype/storage"
 )
 
@@ -188,4 +189,33 @@ func reply(t *testing.T, s *Session, params ...string) map[string]string {
 		t.Fatalf("Decode() complete=%v err=%v", complete, err)
 	}
 	return ParamsMap(pkt.Params)
+}
+
+func TestNuLoginPersonaRecordsTheSessionForPersonaTokens(t *testing.T) {
+	s := testStoreSession(t)
+	registry := personatoken.NewRegistry()
+	s.server.SetPersonaRegistry(registry)
+	account, err := s.server.store.CreateAccount("player", "secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.accountID = account.ID
+
+	first := reply(t, s, "TXN", "NuLoginPersona", "name", "faith")
+	if first["errorCode"] != "" {
+		t.Fatalf("NuLoginPersona failed: %v", first)
+	}
+	id, ok := registry.Lookup(first["lkey"])
+	if !ok || id.PersonaName != "faith" || id.AccountID != account.ID || id.PersonaID == 0 {
+		t.Fatalf("recorded %+v %v for lkey %q", id, ok, first["lkey"])
+	}
+
+	// a new login of the persona: only its new lkey counts
+	second := reply(t, s, "TXN", "NuLoginPersona", "name", "faith")
+	if _, ok := registry.Lookup(first["lkey"]); ok {
+		t.Fatal("the previous lkey is still recorded")
+	}
+	if _, ok := registry.Lookup(second["lkey"]); !ok {
+		t.Fatal("the new lkey is not recorded")
+	}
 }
