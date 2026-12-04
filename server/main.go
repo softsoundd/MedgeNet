@@ -6,11 +6,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"medgenet-prototype/config"
 	"medgenet-prototype/fesl"
 	"medgenet-prototype/locker"
 	"medgenet-prototype/mlog"
+	"medgenet-prototype/personatoken"
 	"medgenet-prototype/storage"
 )
 
@@ -36,9 +38,24 @@ func main() {
 	log.Write("INIT", fmt.Sprintf("MedgeNet Go server starting on %s (FESL %d, HTTP %d)", cfg.BindHost, cfg.FESLPort, cfg.HTTPPort))
 	log.Write("INIT", fmt.Sprintf("DB=%s GhostDir=%s LockerURL=%s", cfg.DBPath, cfg.GhostDir, cfg.LockerURL))
 
+	feslServer := fesl.NewServer(cfg, log, store)
+	lockerServer := locker.NewServer(cfg, log, store)
+	// persona tokens for other servers (a multiplayer lobby): off with an empty key path, or if the key cannot be read
+	if cfg.PersonaTokenKey != "" {
+		signer, err := personatoken.LoadOrCreateSigner(cfg.PersonaTokenKey, time.Duration(cfg.PersonaTokenTTLSec)*time.Second)
+		if err != nil {
+			log.Write("INIT", "persona tokens off: "+err.Error())
+		} else {
+			registry := personatoken.NewRegistry()
+			feslServer.SetPersonaRegistry(registry)
+			lockerServer.SetPersonaTokens(registry, signer)
+			log.Write("INIT", "Persona tokens on, public key "+signer.PublicKey())
+		}
+	}
+
 	errs := make(chan error, 2)
-	go func() { errs <- fesl.NewServer(cfg, log, store).Listen(ctx) }()
-	go func() { errs <- locker.NewServer(cfg, log, store).Listen(ctx) }()
+	go func() { errs <- feslServer.Listen(ctx) }()
+	go func() { errs <- lockerServer.Listen(ctx) }()
 
 	err = <-errs
 	signalled := ctx.Err() != nil

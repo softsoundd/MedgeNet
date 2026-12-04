@@ -14,6 +14,7 @@ import (
 
 	"medgenet-prototype/config"
 	"medgenet-prototype/mlog"
+	"medgenet-prototype/personatoken"
 	"medgenet-prototype/storage"
 )
 
@@ -28,9 +29,10 @@ const (
 )
 
 type Server struct {
-	cfg   config.Config
-	log   *mlog.Logger
-	store *storage.Store
+	cfg      config.Config
+	log      *mlog.Logger
+	store    *storage.Store
+	personas *personatoken.Registry
 }
 
 type Session struct {
@@ -48,6 +50,12 @@ type handler func(*Session, Packet) ([]byte, error)
 
 func NewServer(cfg config.Config, log *mlog.Logger, store *storage.Store) *Server {
 	return &Server{cfg: cfg, log: log, store: store}
+}
+
+// SetPersonaRegistry makes the server record each session logged into a persona under its lkey, for the persona
+// tokens (personatoken; the HTTP server issues them). Without it nothing is recorded.
+func (s *Server) SetPersonaRegistry(registry *personatoken.Registry) {
+	s.personas = registry
 }
 
 func (s *Server) Listen(ctx context.Context) error {
@@ -82,6 +90,7 @@ func (s *Session) run(ctx context.Context) {
 	s.log("Connected")
 	defer func() {
 		_ = s.conn.Close()
+		s.server.personas.Remove(s.lkey)
 		s.log("Disconnected")
 	}()
 
@@ -249,6 +258,7 @@ func handleNuLogin(s *Session, pkt Packet) ([]byte, error) {
 }
 
 func (s *Session) loginResponse(pkt Packet, account *storage.Account, encryptedLoginInfo string) ([]byte, error) {
+	s.server.personas.Remove(s.lkey)
 	s.accountID = account.ID
 	s.nuid = account.NUID
 	s.lkey = randomHex(20)
@@ -361,7 +371,13 @@ func handleNuLoginPersona(s *Session, pkt Packet) ([]byte, error) {
 	}
 	s.personaID = persona.ID
 	s.personaName = persona.Name
+	s.server.personas.Remove(s.lkey)
 	s.lkey = randomHex(20)
+	s.server.personas.Set(s.lkey, personatoken.Identity{
+		AccountID:   s.accountID,
+		PersonaID:   persona.ID,
+		PersonaName: persona.Name,
+	})
 	return Encode("acct", pkt.ID, kvs(
 		"TXN", "NuLoginPersona",
 		"lkey", s.lkey,

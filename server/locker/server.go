@@ -19,6 +19,7 @@ import (
 
 	"medgenet-prototype/config"
 	"medgenet-prototype/mlog"
+	"medgenet-prototype/personatoken"
 	"medgenet-prototype/storage"
 )
 
@@ -40,13 +41,23 @@ var (
 )
 
 type Server struct {
-	cfg   config.Config
-	log   *mlog.Logger
-	store *storage.Store
+	cfg      config.Config
+	log      *mlog.Logger
+	store    *storage.Store
+	personas *personatoken.Registry
+	signer   *personatoken.Signer
 }
 
 func NewServer(cfg config.Config, log *mlog.Logger, store *storage.Store) *Server {
 	return &Server{cfg: cfg, log: log, store: store}
+}
+
+// SetPersonaTokens serves the persona tokens: GET /persona/token?lkey=<a session's lkey> answers a pass signed by
+// signer for the persona that session logged into (403 for an unknown lkey), GET /persona/pubkey the key to check
+// passes with. Without it both paths answer 404.
+func (s *Server) SetPersonaTokens(registry *personatoken.Registry, signer *personatoken.Signer) {
+	s.personas = registry
+	s.signer = signer
 }
 
 func (s *Server) Listen(ctx context.Context) error {
@@ -118,6 +129,9 @@ func (s *Server) handleRequest(path string, body []byte) (int, []byte, string) {
 
 	if parsed.Path == "/healthz" {
 		return 200, []byte("ok\n"), "text/plain"
+	}
+	if parsed.Path == "/persona/token" || parsed.Path == "/persona/pubkey" {
+		return s.handlePersonaToken(parsed.Path, params.Get("lkey"))
 	}
 	if strings.Contains(parsed.Path, "/easo/editorial") || strings.Contains(parsed.Path, "/version") {
 		return 200, []byte(s.cfg.GameVersion), "text/xml"
@@ -215,6 +229,27 @@ func (s *Server) handleRequest(path string, body []byte) (int, []byte, string) {
 	}
 
 	return 200, []byte(`<LOCKER error="0"/>`), "text/xml"
+}
+
+func (s *Server) handlePersonaToken(path string, lkey string) (int, []byte, string) {
+	if s.signer == nil || s.personas == nil {
+		return 404, nil, "text/plain"
+	}
+	if path == "/persona/pubkey" {
+		return 200, []byte(s.signer.PublicKey()), "text/plain"
+	}
+	id, ok := s.personas.Lookup(lkey)
+	if !ok {
+		s.log.Write("HTTP", "Persona token refused: no session with that lkey")
+		return 403, nil, "text/plain"
+	}
+	token, err := s.signer.Issue(id, time.Now())
+	if err != nil {
+		s.log.Write("HTTP", "Persona token error: "+err.Error())
+		return 500, nil, "text/plain"
+	}
+	s.log.Write("HTTP", fmt.Sprintf("Persona token issued: personaId=%d", id.PersonaID))
+	return 200, []byte(token), "text/plain"
 }
 
 func (s *Server) ghostEntries(pers string) ([]Entry, error) {
