@@ -41,23 +41,29 @@ var (
 )
 
 type Server struct {
-	cfg      config.Config
-	log      *mlog.Logger
-	store    *storage.Store
-	personas *personatoken.Registry
-	signer   *personatoken.Signer
+	cfg       config.Config
+	log       *mlog.Logger
+	store     *storage.Store
+	personas  *personatoken.Registry
+	signer    *personatoken.Signer
+	audiences map[string]bool
 }
 
 func NewServer(cfg config.Config, log *mlog.Logger, store *storage.Store) *Server {
 	return &Server{cfg: cfg, log: log, store: store}
 }
 
-// SetPersonaTokens serves the persona tokens: GET /persona/token?lkey=<a session's lkey> answers a pass signed by
-// signer for the persona that session logged into (403 for an unknown lkey), GET /persona/pubkey the key to check
-// passes with. Without it both paths answer 404.
-func (s *Server) SetPersonaTokens(registry *personatoken.Registry, signer *personatoken.Signer) {
+// SetPersonaTokens serves the persona tokens: GET /persona/token?lkey=<a session's lkey>&aud=<one of audiences>
+// answers a pass signed by signer for the persona that session logged into (400 for an audience not in the list,
+// 403 for an unknown lkey), GET /persona/pubkey the key id and public key, as JSON. Services should pin the public
+// key in their own config rather than fetch it. Without it neither path is handled, as before.
+func (s *Server) SetPersonaTokens(registry *personatoken.Registry, signer *personatoken.Signer, audiences []string) {
 	s.personas = registry
 	s.signer = signer
+	s.audiences = map[string]bool{}
+	for _, audience := range audiences {
+		s.audiences[audience] = true
+	}
 }
 
 func (s *Server) Listen(ctx context.Context) error {
@@ -130,8 +136,8 @@ func (s *Server) handleRequest(path string, body []byte) (int, []byte, string) {
 	if parsed.Path == "/healthz" {
 		return 200, []byte("ok\n"), "text/plain"
 	}
-	if parsed.Path == "/persona/token" || parsed.Path == "/persona/pubkey" {
-		return s.handlePersonaToken(parsed.Path, params.Get("lkey"))
+	if s.signer != nil && (parsed.Path == "/persona/token" || parsed.Path == "/persona/pubkey") {
+		return s.handlePersonaToken(parsed.Path, params.Get("lkey"), params.Get("aud"))
 	}
 	if strings.Contains(parsed.Path, "/easo/editorial") || strings.Contains(parsed.Path, "/version") {
 		return 200, []byte(s.cfg.GameVersion), "text/xml"
@@ -231,24 +237,32 @@ func (s *Server) handleRequest(path string, body []byte) (int, []byte, string) {
 	return 200, []byte(`<LOCKER error="0"/>`), "text/xml"
 }
 
-func (s *Server) handlePersonaToken(path string, lkey string) (int, []byte, string) {
-	if s.signer == nil || s.personas == nil {
-		return 404, nil, "text/plain"
-	}
+func (s *Server) handlePersonaToken(path string, lkey string, audience string) (int, []byte, string) {
 	if path == "/persona/pubkey" {
-		return 200, []byte(s.signer.PublicKey()), "text/plain"
+		body, err := json.Marshal(struct {
+			KeyID string `json:"kid"`
+			Key   string `json:"key"`
+		}{s.signer.KeyID(), s.signer.PublicKey()})
+		if err != nil {
+			return 500, nil, "text/plain"
+		}
+		return 200, body, "application/json"
+	}
+	if !s.audiences[audience] {
+		s.log.Write("HTTP", fmt.Sprintf("Persona token refused: audience %q is not configured", audience))
+		return 400, nil, "text/plain"
 	}
 	id, ok := s.personas.Lookup(lkey)
 	if !ok {
 		s.log.Write("HTTP", "Persona token refused: no session with that lkey")
 		return 403, nil, "text/plain"
 	}
-	token, err := s.signer.Issue(id, time.Now())
+	token, err := s.signer.Issue(id, audience, time.Now())
 	if err != nil {
 		s.log.Write("HTTP", "Persona token error: "+err.Error())
 		return 500, nil, "text/plain"
 	}
-	s.log.Write("HTTP", fmt.Sprintf("Persona token issued: personaId=%d", id.PersonaID))
+	s.log.Write("HTTP", fmt.Sprintf("Persona token issued: personaId=%d aud=%q", id.PersonaID, audience))
 	return 200, []byte(token), "text/plain"
 }
 
@@ -447,7 +461,8 @@ func parseHTTPRequest(data []byte, maxBody int64) (httpRequest, []byte, bool, er
 }
 
 func buildHTTPResponse(code int, body []byte, contentType string, keepAlive bool) []byte {
-	reason := map[int]string{200: "OK", 400: "Bad Request", 404: "Not Found", 413: "Payload Too Large"}[code]
+	reason := map[int]string{200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 413: "Payload Too Large",
+		500: "Internal Server Error"}[code]
 	if reason == "" {
 		reason = "OK"
 	}

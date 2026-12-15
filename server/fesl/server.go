@@ -374,7 +374,6 @@ func handleNuLoginPersona(s *Session, pkt Packet) ([]byte, error) {
 	s.server.personas.Remove(s.lkey)
 	s.lkey = randomHex(20)
 	s.server.personas.Set(s.lkey, personatoken.Identity{
-		AccountID:   s.accountID,
 		PersonaID:   persona.ID,
 		PersonaName: persona.Name,
 	})

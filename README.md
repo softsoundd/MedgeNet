@@ -76,7 +76,8 @@ server/
   main.go                 Go server entry point
   server.example.ini      Example server configuration
   config/ fesl/ locker/   Server packages
-  mlog/ storage/
+  mlog/ personatoken/
+  storage/
 ```
 
 ## Build the server
@@ -121,6 +122,42 @@ By default the container exposes the same public ports as the non-Docker server:
 
 - FESL: host `18680` -> container `18680`
 - HTTP/FileLocker: host `80` -> container `8080`
+
+## Persona tokens (optional)
+
+Off by default. When turned on, a separate service that needs to know which persona a player is logged in as
+(for example a multiplayer lobby hosted elsewhere) can check a short signed pass instead of sharing this server's
+sessions. The game's own requests and everything else behave the same either way.
+
+- After `NuLoginPersona`, a client mod asks `GET /persona/token?lkey=<lkey>&aud=<service>` for a pass. The server
+  answers `400` if `aud` is not one of the configured audiences, and `403` if the `lkey` belongs to no active persona
+  login.
+- A pass is `base64url(JSON).base64url(Ed25519 signature)` holding only `v`, `kid` (key id), `aud`, `pid` (persona
+  id), `name` (persona name), `iat` and `exp`. It cannot be used to log in, and is only valid for the service named
+  in `aud` until `exp`.
+- Services check passes offline (`personatoken.Verify` in Go) against a copy of this server's public key pinned in
+  their own config. `GET /persona/pubkey` returns `{"kid": "...", "key": "..."}` as a convenience only, since it is
+  served over plain HTTP.
+- To rotate the key, start the server with a new key file. Passes name their key with `kid`, so services can pin
+  the old and the new key at the same time while clients move over.
+
+| `server.ini` | Environment variable | Default | |
+| --- | --- | --- | --- |
+| `[persona_token] key_path` | `MEDGENET_PERSONA_TOKEN_KEY` | empty (off) | Ed25519 key file, created on first start |
+| `[persona_token] audiences` | `MEDGENET_PERSONA_TOKEN_AUDIENCES` | empty (off) | comma-separated services passes may be issued for |
+| `[persona_token] ttl` | `MEDGENET_PERSONA_TOKEN_TTL` | `600` | seconds a pass stays valid |
+
+With Docker, keep the key in the data volume: the image runs as a non-root user and only `/data` is writable. For
+example, in `docker-compose.yml`:
+
+```yaml
+    environment:
+      MEDGENET_PERSONA_TOKEN_KEY: /data/persona_token.key
+      MEDGENET_PERSONA_TOKEN_AUDIENCES: lobby.example.org
+```
+
+On start the server log shows the key id and public key (`Persona tokens on for ...`), or why the feature stayed
+off.
 
 ## Build the client
 

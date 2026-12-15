@@ -20,8 +20,11 @@ type Config struct {
 	GameVersion         string
 	MaxUploadBytes      int64
 	MaxIdentifierLength int
-	PersonaTokenKey     string
-	PersonaTokenTTLSec  int
+	// Persona tokens (package personatoken) are off unless PersonaTokenKey is set, and only issued for
+	// PersonaTokenAudiences.
+	PersonaTokenKey       string
+	PersonaTokenTTLSec    int
+	PersonaTokenAudiences []string
 }
 
 func Load() Config {
@@ -41,6 +44,7 @@ func Load() Config {
 		cfg.MaxIdentifierLength = lookupInt(values, "security.max_identifier_length", cfg.MaxIdentifierLength)
 		cfg.PersonaTokenKey = lookup(values, "persona_token.key_path", cfg.PersonaTokenKey)
 		cfg.PersonaTokenTTLSec = lookupInt(values, "persona_token.ttl", cfg.PersonaTokenTTLSec)
+		cfg.PersonaTokenAudiences = splitList(lookup(values, "persona_token.audiences", strings.Join(cfg.PersonaTokenAudiences, ",")))
 	}
 
 	cfg.BindHost = getenv("MEDGENET_BIND_HOST", cfg.BindHost)
@@ -56,6 +60,7 @@ func Load() Config {
 	cfg.MaxIdentifierLength = getenvInt("MEDGENET_MAX_IDENTIFIER_LENGTH", cfg.MaxIdentifierLength)
 	cfg.PersonaTokenKey = getenv("MEDGENET_PERSONA_TOKEN_KEY", cfg.PersonaTokenKey)
 	cfg.PersonaTokenTTLSec = getenvInt("MEDGENET_PERSONA_TOKEN_TTL", cfg.PersonaTokenTTLSec)
+	cfg.PersonaTokenAudiences = splitList(getenv("MEDGENET_PERSONA_TOKEN_AUDIENCES", strings.Join(cfg.PersonaTokenAudiences, ",")))
 
 	cfg.DBPath = filepath.Clean(cfg.DBPath)
 	cfg.GhostDir = filepath.Clean(cfg.GhostDir)
@@ -79,9 +84,19 @@ func defaults() Config {
 		GameVersion:         "1.0.0.0",
 		MaxUploadBytes:      1048576,
 		MaxIdentifierLength: 64,
-		PersonaTokenKey:     "persona_token.key",
 		PersonaTokenTTLSec:  600,
 	}
+}
+
+// splitList reads a comma-separated list, without empty entries.
+func splitList(text string) []string {
+	var items []string
+	for _, item := range strings.Split(text, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items
 }
 
 func readINI(path string) (map[string]string, error) {

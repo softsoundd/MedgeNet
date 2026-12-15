@@ -206,7 +206,7 @@ func TestNuLoginPersonaRecordsTheSessionForPersonaTokens(t *testing.T) {
 		t.Fatalf("NuLoginPersona failed: %v", first)
 	}
 	id, ok := registry.Lookup(first["lkey"])
-	if !ok || id.PersonaName != "faith" || id.AccountID != account.ID || id.PersonaID == 0 {
+	if !ok || id.PersonaName != "faith" || id.PersonaID == 0 {
 		t.Fatalf("recorded %+v %v for lkey %q", id, ok, first["lkey"])
 	}
 
