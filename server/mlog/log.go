@@ -13,12 +13,21 @@ import (
 const (
 	maxLogFiles        = 10
 	logTimestampLayout = "20060102_150405"
+	// syncInterval: how often the log file is flushed to disk. Every line is written to the file at once, so the
+	// operating system keeps it if the server crashes; only a power cut or a system crash can lose the last second.
+	// Syncing on every line made each line wait for the disk while holding the logger's lock, so every connection
+	// that logs waited for the others' lines (simultaneous logins finished together, seconds late).
+	syncInterval = time.Second
 )
 
 type Logger struct {
-	mu   sync.Mutex
-	file *os.File
-	path string
+	mu       sync.Mutex
+	file     *os.File
+	path     string
+	dirty    bool // lines written since the last sync
+	stop     chan struct{}
+	stopOnce sync.Once
+	done     chan struct{}
 }
 
 func New(path string) (*Logger, error) {
@@ -40,7 +49,8 @@ func New(path string) (*Logger, error) {
 		return nil, err
 	}
 
-	l := &Logger{file: f, path: actual}
+	l := &Logger{file: f, path: actual, stop: make(chan struct{}), done: make(chan struct{})}
+	go l.syncLoop()
 	l.Write("INIT", "Log file: "+actual)
 	cleanupOldLogs(base, ext, actual, maxLogFiles)
 	return l, nil
@@ -106,12 +116,18 @@ func (l *Logger) Path() string {
 	return l.path
 }
 
+// Close stops the periodic sync, syncs what is left and closes the file.
 func (l *Logger) Close() error {
+	if l.stop != nil {
+		l.stopOnce.Do(func() { close(l.stop) })
+		<-l.done
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.file == nil {
 		return nil
 	}
+	_ = l.file.Sync()
 	err := l.file.Close()
 	l.file = nil
 	return err
@@ -124,6 +140,33 @@ func (l *Logger) Write(tag string, msg string) {
 	fmt.Println(line)
 	if l.file != nil {
 		_, _ = l.file.WriteString(line + "\n")
-		_ = l.file.Sync()
+		l.dirty = true
+	}
+}
+
+// syncLoop flushes the file to disk every syncInterval while lines come, until Close.
+func (l *Logger) syncLoop() {
+	defer close(l.done)
+	ticker := time.NewTicker(syncInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-l.stop:
+			return
+		case <-ticker.C:
+			l.flush()
+		}
+	}
+}
+
+// flush syncs the file if lines were written since the last sync. The disk is waited for outside the lock, so lines
+// keep being written meanwhile; Close waits for this loop to end before it closes the file.
+func (l *Logger) flush() {
+	l.mu.Lock()
+	file, dirty := l.file, l.dirty
+	l.dirty = false
+	l.mu.Unlock()
+	if file != nil && dirty {
+		_ = file.Sync()
 	}
 }

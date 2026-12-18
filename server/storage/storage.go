@@ -1078,16 +1078,28 @@ func hashLoginToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// pbkdf2SHA256 is PBKDF2-HMAC-SHA256 (RFC 8018). One HMAC is keyed once and Reset for every iteration: keying a new
+// one each time (its key pads, two hash states and the allocations) made a login cost about a CPU second, so a few
+// simultaneous logins on a small machine waited for each other. The output is the same, so stored hashes still verify.
 func pbkdf2SHA256(password []byte, salt []byte, iterations int, keyLen int) []byte {
-	hLen := sha256.Size
+	mac := hmac.New(sha256.New, password)
+	hLen := mac.Size()
 	numBlocks := (keyLen + hLen - 1) / hLen
-	var out []byte
+	out := make([]byte, 0, numBlocks*hLen)
+	u := make([]byte, 0, hLen)
+	var blockIndex [4]byte
 	for block := 1; block <= numBlocks; block++ {
-		u := prf(password, append(salt, byte(block>>24), byte(block>>16), byte(block>>8), byte(block)))
+		blockIndex[0], blockIndex[1], blockIndex[2], blockIndex[3] = byte(block>>24), byte(block>>16), byte(block>>8), byte(block)
+		mac.Reset()
+		mac.Write(salt)
+		mac.Write(blockIndex[:])
+		u = mac.Sum(u[:0])
 		t := make([]byte, len(u))
 		copy(t, u)
 		for i := 1; i < iterations; i++ {
-			u = prf(password, u)
+			mac.Reset()
+			mac.Write(u)
+			u = mac.Sum(u[:0])
 			for j := range t {
 				t[j] ^= u[j]
 			}
@@ -1095,10 +1107,4 @@ func pbkdf2SHA256(password []byte, salt []byte, iterations int, keyLen int) []by
 		out = append(out, t...)
 	}
 	return out[:keyLen]
-}
-
-func prf(key []byte, data []byte) []byte {
-	mac := hmac.New(sha256.New, key)
-	mac.Write(data)
-	return mac.Sum(nil)
 }
